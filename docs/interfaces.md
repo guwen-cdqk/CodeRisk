@@ -38,6 +38,7 @@
 
 下面是当前 Protocol 的方法摘要；A-01 已提供独立的 [fetch_pull_request 实现](a01-github-fetch.md)，
 C-01 提供第 5 节的 FakeReviewer，其余真实业务端口仍待实现。详细参数和返回类型直接查 [契约代码](../backend/app/services/contracts.py)。
+B-01 已有独立 `parse_patch(path, patch, truncated=False)` 解析器；它是 B 的内部步骤，尚未实现完整 CodeAnalyzer.analyze。
 
 | Protocol / 方法 | 输入 → 输出 | 实现者与边界 |
 |---|---|---|

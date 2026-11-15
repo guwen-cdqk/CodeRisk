@@ -1,6 +1,6 @@
 # B：代码分析模块
 
-更新：2026-10-25。
+更新：2026-11-15。
 [文档导航](../../README.md#documentation) · [架构](../architecture.md) · [公共接口](../interfaces.md) · [协作流程](../development.md)
 
 ## 1. 我负责什么
@@ -17,6 +17,9 @@
 ## 3. 当前阶段任务
 
 ### B-01 · P0 · Unified Diff 解析
+
+已通过 [PR #2](https://github.com/guwen-cdqk/CodeRisk/pull/2) 合并：独立 `parse_patch` 与样例/测试已提供，损坏输入保留有效部分并记录诊断。
+下一步是 B-02 AST 定位；当前尚未实现统一 CodeAnalyzer 或静态规则。
 
 将文件级 patch 转成 old/new 变更行及诊断，只处理 Python 文件。交付 diff.py、人工标注 patch 和单测。
 验收多 hunk、增删、纯删除、重命名、CRLF、无换行标记、缺失/损坏/截断 patch。删除行不能标成新侧，不把 patch 当完整代码。
