@@ -1,6 +1,6 @@
 # 数据与接口约定
 
-更新：2026-10-31。本文解释接口用途和共同约定，字段与签名以 [models.py](../backend/app/schemas/models.py) 和 [contracts.py](../backend/app/services/contracts.py) 为准。
+更新：2026-11-15。本文解释接口用途和共同约定，字段与签名以 [models.py](../backend/app/schemas/models.py) 和 [contracts.py](../backend/app/services/contracts.py) 为准。
 修改公共接口由 C 协调，A/B/C/D 中受影响的消费方共同评审，同步文档、fixture 和 TS 类型。
 
 ## 1. 各模块传什么数据
@@ -116,3 +116,9 @@ partial 输入保留结果并追加 MOCK_PARTIAL_ANALYSIS；summary 明确不完
 真实调用的 generated_at 使用当前时间；JSON 中 report 的时间固定供展示，不能假定完整 JSON 每次字节相同。
 
 HTTP 仍使用原 MockReadStore；本次没有接通 POST /reviews、分析器、模型、数据库或 GitHub 评论。由 A 后续装配注入。
+
+## 6. C-02：模型草稿是 C 的内部接口
+
+`build_model_input(pr, analysis) -> ModelInput` 整理有限输入；`await ModelProvider.generate(input) -> ModelReply` 返回未经证据校验的 ReviewDraft 和可用的 token 用量。
+具体字段、错误和使用限制见 [C-02 说明](c02-model-adapter.md)。它不替代公共 AIReviewer，也不返回 ReviewReport。
+本次没有修改公共 Schema、HTTP 响应或 Q-05 草案；A/B/D 继续依赖原公共接口。

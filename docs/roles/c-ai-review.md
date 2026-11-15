@@ -1,6 +1,6 @@
 # C：AI 审查与架构协调
 
-更新：2026-10-29。
+更新：2026-11-15。
 [文档导航](../../README.md#documentation) · [架构](../architecture.md) · [公共接口](../interfaces.md) · [协作流程](../development.md)
 
 ## 1. 我负责什么
@@ -16,7 +16,8 @@
 公共字段由 C 协调但不独自决定；消费方和实现者共同 Review。
 
 C-01 分支已经提供 [FakeReviewer](../../backend/app/reviewers/fake.py)、[共同 JSON 样例](../../backend/tests/fixtures/review_example.json)和 [11 个新增用例](../../backend/tests/test_reviewer.py)。
-调用方法与限制见 [接口文档示例](../interfaces.md#fake-reviewer)。尚未接入真实 provider 或 HTTP 协调流程，其他任务继续按下面安排推进。
+调用方法与限制见 [接口文档示例](../interfaces.md#fake-reviewer)。
+C-02 已有[输入整理与可选模型适配器](../c02-model-adapter.md)，默认关闭，离线测试不收费；尚未实测真实模型，也未接入 HTTP 或最终报告流程。
 
 ## 3. 当前阶段任务
 
@@ -27,6 +28,8 @@ C-01 分支已经提供 [FakeReviewer](../../backend/app/reviewers/fake.py)、[�
 与 A/B/D 共用样例，不维护四套含义不同的“同一个 PR”。
 
 ### C-02 · P0 · 模型适配与受控输入
+
+当前进展：输入、适配器和异常测试已实现；模型/费用/数据范围确认与受控真实试调仍待完成。实现边界见上面的 C-02 说明。
 
 选择一个 provider，整理相关函数/变更/证据，使用环境凭证、有限超时/重试、上下文和费用预算。
 依赖 C-01；交付 provider、提示词版本及安全配置示例。局部逻辑和异常处理也在目标内，不只是复述规则。

@@ -3,7 +3,7 @@
 基于 Python 代码变更分析的 AI Pull Request 风险审查系统。
 
 **后端和前端可在 Mock 模式运行；A-01 GitHub 快照适配器已实现并有离线测试，尚未接入 HTTP 流程。
-Diff/AST、AI 调用、任务协调和数据库仍待实现。**
+Diff/AST、AI 完整审查、任务协调和数据库仍待实现。C-02 已提供默认关闭的可选模型适配器与离线测试，尚未接入报告流程。**
 
 <a id="documentation"></a>
 
@@ -23,6 +23,7 @@ Diff/AST、AI 调用、任务协调和数据库仍待实现。**
 | [A-01 适配器说明](docs/a01-github-fetch.md) | 配置、快照校验、错误策略与支持范围 |
 | [B：代码分析](docs/roles/b-code-analysis.md) | Diff、AST、函数定位、静态规则 |
 | [C：AI 审查](docs/roles/c-ai-review.md) | 模型适配、证据校验、质量与架构协调 |
+| [C-02 适配器说明](docs/c02-model-adapter.md) | 输入范围、配置、离线测试及未校验草稿的使用限制 |
 | [D：前端与测试部署](docs/roles/d-frontend-testing.md) | 页面、API、集成/E2E、CI 和部署 |
 
 每条规则只在所属文档维护，角色文档引用公共约定。需求中的“作者/审查者/维护者”是使用角色，A/B/C/D 是开发分工。
