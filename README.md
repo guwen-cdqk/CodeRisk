@@ -26,6 +26,7 @@ C-02 已提供默认关闭的可选模型适配器与离线测试，尚未接入
 | [B：代码分析](docs/roles/b-code-analysis.md) | Diff、AST、函数定位、静态规则 |
 | [C：AI 审查](docs/roles/c-ai-review.md) | 模型适配、证据校验、质量与架构协调 |
 | [C-02 适配器说明](docs/c02-model-adapter.md) | 输入范围、配置、离线测试及未校验草稿的使用限制 |
+| [C-03 证据门禁](docs/c03-evidence-check.md) | 引用核对、静态优先合并和不完整结果的边界 |
 | [D：前端与测试部署](docs/roles/d-frontend-testing.md) | 页面、API、集成/E2E、CI 和部署 |
 
 每条规则只在所属文档维护，角色文档引用公共约定。需求中的“作者/审查者/维护者”是使用角色，A/B/C/D 是开发分工。

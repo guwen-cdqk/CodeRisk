@@ -31,7 +31,7 @@ class ChatMessage(Schema):
 
 class ModelInput(Schema):
     model_config = ConfigDict(extra="forbid", frozen=True)
-    prompt_version: Literal["review-v1"] = "review-v1"
+    prompt_version: Literal["review-v2"] = "review-v2"
     messages: tuple[ChatMessage, ChatMessage]
 
 

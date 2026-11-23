@@ -16,7 +16,7 @@
 | 文件 | 用途 |
 |---|---|
 | [provider.py](../backend/app/reviewers/provider.py) | C 内部的配置、模型输入、草稿、用量与 ModelProvider 接口 |
-| [prompts.py](../backend/app/reviewers/prompts.py) | 固定版本 review-v1，按共同数据生成提示词 |
+| [prompts.py](../backend/app/reviewers/prompts.py) | 当前版本 review-v2，按共同数据生成提示词并明确引用行段要求 |
 | [deepseek.py](../backend/app/reviewers/deepseek.py) | 可选 DeepSeek HTTP 实现，使用已有 HTTPX 依赖 |
 | [test_model_provider.py](../backend/tests/test_model_provider.py) | 正常响应、输入限制、异常和数据边界的离线测试 |
 
@@ -84,7 +84,7 @@ DeepSeek 地址固定为官方 HTTPS 地址；不接受 PR 或网页传来的 en
 
 ## 接下来谁做什么
 
-C-03 由 C 实现证据校验、静态结果合并和去重，再封装公共 AIReviewer。
+C-03 已提供[证据校验、静态结果合并和去重](c03-evidence-check.md)，返回内部 CheckedReview；公共 AIReviewer 的正式组装仍待完成。
 AI 失败保留静态结果的降级状态仍需 A/C/D 共同评审 [Q-05](decisions.md#q05)，本次没有改公共 Schema 或偷偷把失败记为 completed。
 A 负责以后装配最终 Reviewer、保存报告和发布评论；D 展示结果与限制；B 继续提供正确的上下文和分析诊断。
 

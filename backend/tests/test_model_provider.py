@@ -165,7 +165,7 @@ def test_json_request_and_unverified_draft_roundtrip(inputs, caplog):
 
     result = generate(inputs, handler)
     assert len(requests) == 1
-    assert result.prompt_version == "review-v1"
+    assert result.prompt_version == "review-v2"
     assert result.usage.total_tokens == 150
     assert result.draft.findings[0].location.start_line == 999
     assert ReviewDraft.model_validate_json(result.draft.model_dump_json()) == result.draft

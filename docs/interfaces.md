@@ -123,3 +123,10 @@ HTTP 仍使用原 MockReadStore；本次没有接通 POST /reviews、分析器�
 `build_model_input(pr, analysis) -> ModelInput` 整理有限输入；`await ModelProvider.generate(input) -> ModelReply` 返回未经证据校验的 ReviewDraft 和可用的 token 用量。
 具体字段、错误和使用限制见 [C-02 说明](c02-model-adapter.md)。它不替代公共 AIReviewer，也不返回 ReviewReport。
 本次没有修改公共 Schema、HTTP 响应或 Q-05 草案；A/B/D 继续依赖原公共接口。
+
+## 7. C-03：后置证据门禁
+
+`check_review(pr, analysis, draft, model_error=None) -> CheckedReview` 是 C 内部接口，消费 C-02 草稿，
+核对引用和变更关联，保留有效静态发现并去重。模型失败传 draft=None 和安全 ErrorDetail。
+返回 findings、diagnostics、incomplete；不返回公共 ReviewReport、不决定任务状态。
+边界与例外见 [C-03 说明](c03-evidence-check.md)，不能把 incomplete=true 直接标记 completed。
