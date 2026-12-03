@@ -14,7 +14,7 @@
 现有 `main.py` 是装配入口，`core/config.py`、`core/errors.py` 提供配置和错误基线。
 按需创建 `integrations/github.py`、`api/routes/webhooks.py`、`services/coordinator.py`、`db/sqlite.py` 和对应测试。
 A-01 已提供 GitHub 获取适配器，配置、校验策略与支持限制见 [实现说明](../a01-github-fetch.md)。
-A-02 已提供 [Webhook 接收与离线受理接入点](../a02-github-webhook.md)。生产协调器和任务库由 A-03 实现。
+A-02 已提供 [Webhook 接收与离线受理接入点](../a02-github-webhook.md)。[A-03](../a03-review-tasks.md) 接入协调器和任务库。
 
 ## 3. 当前阶段任务
 
@@ -35,7 +35,7 @@ A-02 已提供 [Webhook 接收与离线受理接入点](../a02-github-webhook.md
 实现 ReviewCoordinator/ReviewRepository，注入 gateway、analyzer、reviewer；真实 GET 替换 Mock，POST 接同一 submit/run。
 同步分析在线程运行；任务读取固定快照；先保存报告及终态，再发布。B/C 未就绪时使用同接口 fake。
 交付 SQLite、协调器、HTTP 和临时数据库测试。验收并发去重、稳定分页、状态转换、404/报告未就绪、事务回滚与依赖失败。
-开始前与 C/D 冻结 [Q-05](../decisions.md#q05)中的降级、base/head 和事务端口，不能各自扩展 Schema。
+合并前由 C 协调、B/D 评审 [Q-05](../decisions.md#q05) 的降级、base/head 和事务端口。
 
 ### A-04 · P0 · 评论、重试与中断恢复
 

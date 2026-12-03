@@ -13,11 +13,13 @@ from app.schemas.models import (
 )
 
 
-class GitHubGateway(Protocol):
+class PullRequestSource(Protocol):
     async def fetch_pull_request(self, repository: str, number: int) -> PullRequestData: ...
 
+
+class GitHubGateway(PullRequestSource, Protocol):
     async def publish_report(self, pr: PullRequestData, report: ReviewReport) -> str:
-        """Upsert a summary comment using task/head marker; return GitHub comment URL."""
+        """Upsert a summary comment using the task and head marker; return its URL."""
         ...
 
 
@@ -32,17 +34,29 @@ class AIReviewer(Protocol):
 
 
 class ReviewRepository(Protocol):
-    async def create_if_absent(self, task: ReviewTask) -> tuple[ReviewTask, bool]:
-        """Atomic unique key: (repository, pr_number, head_sha); return task, created."""
+    async def create_if_absent(
+        self, task: ReviewTask, pr: PullRequestData
+    ) -> tuple[ReviewTask, bool]:
+        """Atomically persist the queued task and snapshot; return task, created."""
         ...
 
     async def get_task(self, task_id: UUID) -> ReviewTask | None: ...
 
     async def list_tasks(self, limit: int, offset: int) -> TaskList: ...
 
-    async def save_task(self, task: ReviewTask) -> None: ...
+    async def find_snapshot(
+        self, repository: str, pr_number: int, base_sha: str, head_sha: str
+    ) -> ReviewTask | None: ...
 
-    async def save_report(self, report: ReviewReport) -> None: ...
+    async def get_snapshot(self, task_id: UUID) -> PullRequestData | None: ...
+
+    async def claim(self, task_id: UUID) -> tuple[ReviewTask, PullRequestData] | None:
+        """Atomically claim a queued task and return its fixed snapshot."""
+        ...
+
+    async def finish(self, report: ReviewReport) -> None:
+        """Persist the report and matching terminal state for a running task atomically."""
+        ...
 
     async def get_report(self, task_id: UUID) -> ReviewReport | None: ...
 

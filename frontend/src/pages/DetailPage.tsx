@@ -35,7 +35,7 @@ export function DetailPage({
         const next = await get<ReviewTask>(`/tasks/${id}`, controller.signal);
         if (controller.signal.aborted) return;
         setTask(next);
-        if (next.status === "completed" || next.status === "failed") {
+        if (next.status !== "queued" && next.status !== "running") {
           try {
             const result = await get<ReviewReport>(
               `/tasks/${id}/report`,
@@ -101,6 +101,12 @@ export function DetailPage({
                 <ModeBadge mock={task.is_mock} />
               </div>
               <div>
+                <span className="meta-label">Base 版本</span>
+                <code className="sha" title={task.base_sha}>
+                  {task.base_sha}
+                </code>
+              </div>
+              <div>
                 <span className="meta-label">Head 版本</span>
                 <code className="sha" title={task.head_sha}>
                   {task.head_sha}
@@ -115,7 +121,9 @@ export function DetailPage({
           {loading && <Loading>正在加载审查详情…</Loading>}
           {task?.error && (
             <div className="notice danger" role="alert">
-              <h2>任务失败原因</h2>
+              <h2>
+                {task.status === "degraded" ? "审查不完整的原因" : "任务失败原因"}
+              </h2>
               <p>{task.error.message}</p>
               <code>{task.error.code}</code>
             </div>

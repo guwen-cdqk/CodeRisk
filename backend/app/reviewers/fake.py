@@ -35,6 +35,7 @@ class FakeReviewer:
 
         return ReviewReport(
             task_id=task_id,
+            base_sha=pr.base_sha,
             head_sha=pr.head_sha,
             status="completed",
             summary=summary,

@@ -3,6 +3,7 @@ const taskLabels = {
   queued: "排队中",
   running: "审查中",
   completed: "已完成",
+  degraded: "审查不完整",
   failed: "审查失败",
 };
 const publicationLabels = {

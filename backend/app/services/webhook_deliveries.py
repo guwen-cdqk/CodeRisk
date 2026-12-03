@@ -10,7 +10,7 @@ from app.core.errors import ModuleError
 from app.schemas.models import ReviewTask
 from app.services.webhook_events import WebhookSnapshot
 
-# 仅用于 Webhook 装配，待 A-03 接入能够核对完整快照的受理适配器。
+# Webhook 装配使用完整快照标识。
 WebhookSubmitter = Callable[[WebhookSnapshot], Awaitable[ReviewTask]]
 SUBMIT_TIMEOUT_SECONDS = 70
 
@@ -112,6 +112,7 @@ class WebhookDeliveryStore:
             not isinstance(task, ReviewTask)
             or task.repository.lower() != snapshot.repository
             or task.pr_number != snapshot.pr_number
+            or task.base_sha != snapshot.base_sha
             or task.head_sha != snapshot.head_sha
         ):
             raise ModuleError(
