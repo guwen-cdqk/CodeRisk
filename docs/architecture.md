@@ -48,7 +48,8 @@ Docker 配置尚未完成启动实测，完整业务和浏览器 E2E 仍待实�
 | `backend/app/analyzers/diff.py`、`python_ast.py` | B-01 两侧变更行、B-02 AST 定位与有限上下文；尚未装配 HTTP | B |
 | `backend/app/services/mock_store.py` | 固定示例，只供联调，不是持久化适配器 | A/D |
 | `backend/app/reviewers/fake.py` | 无网络的 AIReviewer 替代实现，保留上游发现，不生成真实 AI 意见 | C |
-| `backend/app/reviewers/provider.py`、`prompts.py`、`deepseek.py` | C 内部模型端口、有限输入与可选适配器；不返回最终报告 | C |
+| `backend/app/reviewers/provider.py`、`prompts.py`、`deepseek.py`、`qwen.py`、`chat_http.py` | C 内部模型端口、有限输入与双厂商适配器 | C |
+| `backend/app/reviewers/ai_reviewer.py`、`evidence.py` | 本地集成分支的报告组装、证据校验与降级；未默认启用 | C |
 | `backend/tests/fixtures/review_example.json` | 合成 PR、人工标注分析、Mock 任务与报告，共同联调数据 | C 协调，A/B/D 复用 |
 | `backend/tests/` | 各模块及接口测试 | 作者写自己模块测试，D 补集成 |
 | `frontend/src/main.tsx`、`style.css` | 当前页面、简单导航和样式 | D |

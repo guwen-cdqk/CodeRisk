@@ -18,10 +18,12 @@
 | [provider.py](../backend/app/reviewers/provider.py) | C 内部的配置、模型输入、草稿、用量与 ModelProvider 接口 |
 | [prompts.py](../backend/app/reviewers/prompts.py) | 当前版本 review-v2，按共同数据生成提示词并明确引用行段要求 |
 | [deepseek.py](../backend/app/reviewers/deepseek.py) | 可选 DeepSeek HTTP 实现，使用已有 HTTPX 依赖 |
+| [qwen.py](../backend/app/reviewers/qwen.py) | Qwen Flash 北京地域适配，独立配置和凭证 |
+| [chat_http.py](../backend/app/reviewers/chat_http.py) | 两家共用的 HTTP 限额、超时、错误归一化和 JSON 结构校验 |
 | [test_model_provider.py](../backend/tests/test_model_provider.py) | 正常响应、输入限制、异常和数据边界的离线测试 |
 
 调用顺序：`build_model_input(pr, analysis) → ModelProvider.generate(input) → ModelReply.draft`。
-同一个 ModelProvider 接口可以替换为测试 fake 或其他厂商适配器；当前只实现了 DeepSeek，没有宣称已支持所有兼容服务。
+同一个 ModelProvider 接口可以替换为测试 fake；当前提供 DeepSeek 与 Qwen 两个显式适配器，没有宣称支持所有兼容服务。
 其他组员继续调用公共 `AIReviewer.review`，不用依赖这里的厂商实现。
 
 ## 哪些数据会发送
@@ -90,3 +92,45 @@ A 负责以后装配最终 Reviewer、保存报告和发布评论；D 展示结�
 
 实现核对的是 DeepSeek 官方 [Chat API](https://api-docs.deepseek.com/api/create-chat-completion/)、
 [JSON 输出](https://api-docs.deepseek.com/guides/json_mode/)和[思考模式](https://api-docs.deepseek.com/guides/thinking_mode/)文档（2026-11-15）。
+
+## Qwen 配置与对照准备（2026-12-05）
+
+Qwen 使用 `QwenSettings` 与 `QwenProvider`，不读取 DeepSeek 的 Key。配置前缀为 `CODERISK_QWEN_`：
+
+| 字段 | 默认值 |
+|---|---|
+| ENABLED | false，外部调用默认关闭 |
+| API_KEY | 未配置，仅从服务端环境或根 .env 读取 |
+| MODEL | qwen-flash；也允许 qwen-flash-2025-07-28 快照 |
+| WORKSPACE_ID | 未配置；可指定北京业务空间 ID，不能传任意 URL |
+| TIMEOUT_SECONDS / MAX_INPUT_CHARS | 30 / 50000 |
+| MAX_OUTPUT_TOKENS / MAX_RESPONSE_BYTES | 4096 / 262144 |
+
+本次只支持北京地域。未填业务空间时使用官方仍支持的 `dashscope.aliyuncs.com`；
+填入后使用 `{WorkspaceId}.cn-beijing.maas.aliyuncs.com`。不接受网页或 PR 指定 endpoint，不跟随重定向。
+JSON 模式显式设置 enable_thinking=false；DeepSeek 使用 thinking.type=disabled，不混用厂商参数。
+两家均使用 temperature=0、同一版本提示词、输入/输出限制及证据门禁；这不保证模型输出完全确定。
+
+```python
+import httpx
+from app.reviewers.ai_reviewer import AIReviewer
+from app.reviewers.provider import QwenSettings
+from app.reviewers.qwen import QwenProvider
+
+async def review_with_qwen(task_id, pr, analysis):
+    settings = QwenSettings()
+    async with httpx.AsyncClient() as client:
+        return await AIReviewer(QwenProvider(client, settings), settings).review(task_id, pr, analysis)
+```
+
+已有 DeepSeek 配置和导入路径保持兼容，两者不会在应用启动时自动启用。HTTP client 由调用方管理生命周期。
+[Qwen 离线测试](../backend/tests/test_qwen_provider.py)核对专属参数、凭证隔离、错误与预算、取消和两家在相同合成响应下的 Reviewer 兼容性。
+其中“输出一致”只是共用数据/逻辑的验证，不是模型质量相同的实验证据。
+
+真实质量比较尚未开展。后续先确定人工标签与少量样例，固定相同 PR 快照、提示词、非思考模式和预算，
+分别记录模型实际返回 ID、提示词版本、输入/输出 tokens、耗时、有效发现、误报/漏报、证据拒绝与失败次数。
+原始草稿与门禁后结果分别评估，不能仅比较保留条数或把模型自评当真值；token 单价不同，实际费用按各家用量独立计算。
+真实调用前仍需确认代码发送范围和预算，不能用离线 Mock 的结果声称模型效果或费用已验证。
+
+接口依据：阿里云官方 [Chat API](https://help.aliyun.com/zh/model-studio/qwen-api-via-openai-chat-completions)、
+[结构化输出](https://help.aliyun.com/zh/model-studio/qwen-structured-output)与 [Qwen Flash](https://help.aliyun.com/zh/model-studio/qwen-flash)。

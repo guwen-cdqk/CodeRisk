@@ -7,7 +7,13 @@ from uuid import UUID
 from app.core.errors import ModuleError
 from app.reviewers.evidence import check_review
 from app.reviewers.prompts import build_model_input
-from app.reviewers.provider import ModelProvider, ModelReply, ReviewDraft, ReviewerSettings
+from app.reviewers.provider import (
+    ModelProvider,
+    ModelReply,
+    ModelSettings,
+    ReviewDraft,
+    ReviewerSettings,
+)
 from app.schemas.models import (
     AnalysisResult,
     Diagnostic,
@@ -45,7 +51,7 @@ class AIReviewer:
     an offline provider; no external service is enabled merely by constructing this.
     """
 
-    def __init__(self, provider: ModelProvider, settings: ReviewerSettings | None = None) -> None:
+    def __init__(self, provider: ModelProvider, settings: ModelSettings | None = None) -> None:
         self._provider = provider
         self._settings = (settings or ReviewerSettings()).model_copy(deep=True)
 
