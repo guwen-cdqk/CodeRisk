@@ -1,6 +1,6 @@
 # 数据与接口约定
 
-更新：2026-10-31。本文解释接口用途和共同约定，字段与签名以 [models.py](../backend/app/schemas/models.py) 和 [contracts.py](../backend/app/services/contracts.py) 为准。
+更新：2026-12-05。本文解释接口用途和共同约定，字段与签名以 [models.py](../backend/app/schemas/models.py) 和 [contracts.py](../backend/app/services/contracts.py) 为准。
 修改公共接口由 C 协调，A/B/C/D 中受影响的消费方共同评审，同步文档、fixture 和 TS 类型。
 
 ## 1. 各模块传什么数据
@@ -28,14 +28,14 @@
 5. 时间由实现者使用带时区 UTC；当前模型并未全面拒绝外部传入无时区时间，需要保持此约定。
 6. 静态与 AI 发现分别标 source=static/ai。C 保留有效静态发现并去重，不能让模型随意抹掉证据。
 
-A-03 的 Q-05 草案为 Task、Report 增加必填 `base_sha` 和终态 `degraded`。Task 另有 `queued`、`running`，Task 与 Report 共享 `completed`、`failed`、`degraded` 终态。
+A-03 经 Q-05 确认，Task、Report 必填 `base_sha`，并支持终态 `degraded`。Task 另有 `queued`、`running`，Task 与 Report 共享 `completed`、`failed`、`degraded` 终态。
 `failed` 必须有 error，`completed` 禁止有 error，`degraded` 必须有 diagnostics，可带 error。AnalysisResult 仍携带 head，调用时由 A 传入固定的完整快照。
 发布状态独立为 not_requested/pending/published/failed。评论失败不反转已经保存的审查结果。
-完整快照受理与去重原则已确认，字段和状态契约仍待团队评审。详见 [Q-05](decisions.md#q05)。
+完整快照、字段、状态及事务端口已确认，验证依据和本次授权方式见 [Q-05](decisions.md#q05)。
 
 ## 3. Python 模块调用
 
-下面是 A-03 分支的 Protocol 摘要。详细签名见 [契约代码](../backend/app/services/contracts.py)。
+下面是公共 Protocol 摘要。详细签名见 [契约代码](../backend/app/services/contracts.py)。
 
 | Protocol / 方法 | 输入 → 输出 | 实现者与边界 |
 |---|---|---|
@@ -75,7 +75,7 @@ Mock 模式的 GET 保留内置示例。真实模式的 GET 查询 SQLite，提�
 {"error":{"code":"TASK_NOT_FOUND","message":"Task not found","retryable":false},"request_id":"00000000-0000-4000-8000-000000000001"}
 ```
 
-X-Request-ID 响应头与错误体相同，由服务端生成。TypeScript 类型和详情页同步了拟议的 base SHA、降级状态和报告读取逻辑，待 D 评审。
+X-Request-ID 响应头与错误体相同，由服务端生成。TypeScript 类型和详情页已同步 base SHA、降级状态和报告读取逻辑，并通过页面测试及本地后端联调。
 
 <a id="fake-reviewer"></a>
 
@@ -114,7 +114,7 @@ Fake 对不匹配 SHA 抛 ANALYSIS_SHA_MISMATCH，对整体分析 failed 抛 ANA
 正常返回 is_mock=true，深拷贝上游发现和诊断，不生成新的 AI 发现，不检查证据真实性，也不执行任何 PR 内容。
 
 partial 输入保留结果并追加 MOCK_PARTIAL_ANALYSIS；summary 明确不完整。此时 completed 仅表示 Fake 调用完成，不代表真实 AI 或完整覆盖。
-正式降级状态仍待 Q-05 升级，本次不修改公共 Schema。所有 Mock 结果仅供联调，不得当成真实审查结论发布。
+通过 A-03 协调器调用时，partial 分析会将最终报告与任务标为 degraded；独立调用 Fake 的 completed 只表示模拟调用结束。所有 Mock 结果仅供联调，不得当成真实审查结论发布。
 真实调用的 generated_at 使用当前时间；JSON 中 report 的时间固定供展示，不能假定完整 JSON 每次字节相同。
 
-HTTP 仍使用原 MockReadStore；本次没有接通 POST /reviews、分析器、模型、数据库或 GitHub 评论。由 A 后续装配注入。
+默认 HTTP 使用 MockReadStore。关闭 Mock 后，A-03 使用 SQLite；注入快照来源与分析器后，POST /reviews 可持久化受理任务。默认 Reviewer 仍为 Fake，真实模型装配和 GitHub 评论发布尚未完成。
