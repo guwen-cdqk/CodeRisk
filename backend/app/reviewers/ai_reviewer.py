@@ -1,4 +1,4 @@
-"""Official AIReviewer port, integrated locally against the A-03/Q-05 draft."""
+"""Official AIReviewer port, integrated locally against the confirmed A-03/Q-05 contract."""
 
 import asyncio
 import logging

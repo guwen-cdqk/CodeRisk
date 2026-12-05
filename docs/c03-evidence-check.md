@@ -7,9 +7,9 @@
 [evidence.py](../backend/app/reviewers/evidence.py) 提供 `check_review(pr, analysis, draft)`，
 把 C-02 的模型草稿与静态发现核对后合并，返回 C 内部的 CheckedReview。
 它包含 findings、diagnostics 和 incomplete，不是 ReviewReport，不决定 HTTP/任务状态，不保存或发布结果。
-本地 `feat/C-03-reviewer-integration` 分支已合入 A-03 Draft，新增
+本地 `feat/C-03-reviewer-integration` 分支已与 main 的 A-03 同步，新增
 [AIReviewer](../backend/app/reviewers/ai_reviewer.py) 组装正式报告，见下节。
-这不表示 A-03 已合并到 main；公共 Q-05 仍需受影响方确认。默认应用仍使用 FakeReviewer，尚未启用真实模型。
+2026-12-05，Q-05 已按负责人授权完成统一验证，A-03 已合并到 main。C 的正式 Reviewer 与模型适配代码尚未上传；默认应用仍使用 FakeReviewer，尚未启用真实模型。
 
 ## 正式 Reviewer 与 A 的调用
 
@@ -83,7 +83,7 @@ AI 引用行段最多 50 行。这不是已冻结的 Q-03 产品预算。截断�
 
 提示词升级为 review-v2，明确要求证据与所报行段对应；厂商适配器继续只做格式校验，证据校验是后置步骤。
 调用方应传同一份固定 base/head PR；当前 AnalysisResult 只有 head，无法在本层独立验证 B 的 base 身份。
-完整快照字段、degraded 与报告原子保存继续由 [Q-05](decisions.md#q05)共同评审，未在本次擅自修改。
+完整快照字段、degraded 与报告原子保存遵循已确认的 [Q-05](decisions.md#q05)，本模块未另改公共模型或端口。
 
 ```powershell
 .\.venv\Scripts\python -m pytest backend/tests/test_ai_reviewer.py backend/tests/test_evidence.py backend/tests/test_model_provider.py backend/tests/test_reviewer.py

@@ -2,7 +2,7 @@
 
 基于 Python 代码变更分析的 AI Pull Request 风险审查系统。
 
-**A-03 提供 SQLite 任务受理、报告查询和 A-02 Webhook 装配。默认保留 Mock 开发模式。本分支在 A-03 Draft 上集成 C-02/C-03；真实模型和 B-03 仍待联调，不代表 main 已升级。**
+**A-03 与 B-03 已合并到 main，Q-05 接口已确认。默认保留 Mock 开发模式。本地分支已完成 C-02/C-03 与 A/B 的离线联调；C 代码尚未上传，真实模型尚未验收。**
 
 <a id="documentation"></a>
 

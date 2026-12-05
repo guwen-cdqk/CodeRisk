@@ -86,7 +86,7 @@ DeepSeek 地址固定为官方 HTTPS 地址；不接受 PR 或网页传来的 en
 
 ## 接下来谁做什么
 
-C-03 已提供[证据校验、静态结果合并和正式 Reviewer](c03-evidence-check.md)。本地集成分支基于 A-03 Draft 的双 SHA/degraded 契约完成离线联调，main 尚未因此升级。
+C-03 已提供[证据校验、静态结果合并和正式 Reviewer](c03-evidence-check.md)。本地集成分支已按 A-03 的双 SHA/degraded 契约完成离线联调。A-03 已合并到 main；C 的正式 Reviewer 与模型适配代码仍只在本地。
 公共降级状态仍需受影响方共同评审 [Q-05](decisions.md#q05)，C 没有另改一套公共 Schema，也不把失败记为 completed。
 A 负责以后装配最终 Reviewer、保存报告和发布评论；D 展示结果与限制；B 继续提供正确的上下文和分析诊断。
 
