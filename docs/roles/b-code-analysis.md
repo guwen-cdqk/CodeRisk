@@ -31,6 +31,8 @@
 
 ### B-03 · P0 · 三条规则与统一输出
 
+实现入口、规则匹配范围、状态和预算见 [B-03 实现说明](../b03-static-analysis.md)。
+
 先做裸 except、可变默认参数、直接 eval/exec；余力再加 shell=True。围绕变更关联范围输出 Finding，保留稳定 rule_id。
 依赖 B-01/02；交付 rules.py、analyzer.py、规则说明和回归测试。
 每条规则有正例、反例、边界例，每个发现有位置、证据、原因和建议。统一输出正确 head_sha、complete/partial/failed 与 diagnostics。
