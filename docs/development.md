@@ -9,7 +9,7 @@
 P0 表示首版闭环必需，P1 表示闭环后的增强。先做每人首个小 PR，不一次实现整份任务。
 
 安装、后端/前端启动与基础检查命令集中在 [根 README](../README.md)，不重复维护。
-当前无 Key 即可看 Mock；真实模式仍待实现，关闭 Mock 不会自动接通 GitHub/模型。
+默认无 Key 即可查看 Mock。关闭 Mock 后可以查询 SQLite，提交依赖见 [A-03 装配](a03-review-tasks.md#装配与运行)。
 
 ## 2. 分支、PR 和公共文件
 
@@ -24,8 +24,8 @@ A 牵头装配，B/C 提供实现，D 协助联调；依赖、Docker、CI 变更
 ## 3. 用共同样例逐步联调
 
 1. A 用 fake analyzer/reviewer 验证任务、存储和 HTTP；B 用合成 PR 测解析；C 用人工分析结果测 fake/provider。
-2. D 用当前 Mock GET 开发页面，提交先验证 501/fake 受理，不等待外部服务。
-3. B 接入协调器，再接 C；A 替换真实读取来源，D 保持相同 DTO。
+2. D 用 Mock GET 开发页面，验证 503 与离线持久化受理，不等待外部服务。
+3. B/C 通过公共端口接入协调器，D 同步校验真实查询和状态展示。
 4. 用 fake 外部服务和真实内部实现做集成/浏览器验证，默认不需要 Key。
 5. 在专用授权仓库分别验收真实手动与自动路径，记录模型、环境和结果。
 
@@ -68,7 +68,7 @@ C 汇总协调，接口变化和阻塞及时沟通，不等周会。不用“完
 当前后端读取 CODERISK_APP_NAME、CODERISK_LOG_LEVEL、CODERISK_MOCK_ENABLED，另有 A-01 的
 [CODERISK_GITHUB_ALLOWED_REPOSITORIES](a01-github-fetch.md#使用与配置)；根 .env 与环境变量生效，环境变量优先，改后重启。
 GitHub Webhook 使用 [CODERISK_GITHUB_WEBHOOK_SECRET 和 CODERISK_GITHUB_WEBHOOK_DELIVERY_DB](a02-github-webhook.md#本地配置)。
-GITHUB_TOKEN 仍是预留项。C-02 的 CODERISK_LLM_* 配置由可选适配器读取，默认关闭，应用入口尚未装配模型，见 [C-02 说明](c02-model-adapter.md)。
+A-03 使用服务端 `CODERISK_GITHUB_TOKEN` 和 `CODERISK_REVIEW_DB`。模型适配器读取 CODERISK_LLM_*，默认关闭，见 [C-02 说明](c02-model-adapter.md)。
 Vite 代理使用启动进程的 CODERISK_API_TARGET，默认本机 8000；不假设后端 .env 自动传给前端。
 
 只提交 .env.example，不提交凭证、私有原始样例、虚拟环境、node_modules、dist 或个人笔记；笔记放忽略的 docs/local/。
@@ -79,7 +79,7 @@ Vite 代理使用启动进程的 CODERISK_API_TARGET，默认本机 8000；不�
 
 在有 Docker 的环境，从根目录 `docker compose up --build`；停止用 `docker compose down`。
 现有配置为开发基线，尚未实测；前端是 Vite 开发服务器，不直接作公网生产服务。宿主机映射仅回环地址。
-SQLite 实现后由 A/D 配数据卷、健康等待与备份恢复，不随意 down -v 删除数据。
+Compose 将两份 SQLite 文件放在数据卷，A/D 仍需验证部署和备份恢复。
 
 D 完成实测后在本节更新系统/版本、实际命令和地址、凭证变量名、Webhook 可达性、访问保护、数据路径及恢复步骤。
 记录实际通过/失败/未验证，不记录凭证值。真实调用需要专用授权环境，不要求每位成员配置 Key。

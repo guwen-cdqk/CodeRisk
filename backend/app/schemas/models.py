@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 RepositoryName = Annotated[str, Field(pattern=r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")]
 CommitSHA = Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
+SQLITE_MAX_INTEGER = 2**63 - 1
 
 
 class Schema(BaseModel):
@@ -17,6 +18,7 @@ class TaskStatus(StrEnum):
     QUEUED = "queued"
     RUNNING = "running"
     COMPLETED = "completed"
+    DEGRADED = "degraded"
     FAILED = "failed"
 
 
@@ -70,7 +72,7 @@ class ChangedFile(Schema):
 
 class PullRequestData(Schema):
     repository: RepositoryName
-    number: int = Field(gt=0)
+    number: int = Field(gt=0, le=SQLITE_MAX_INTEGER)
     title: str = Field(min_length=1, max_length=1024)
     base_ref: str = Field(min_length=1)
     head_ref: str = Field(min_length=1)
@@ -124,8 +126,9 @@ class ErrorResponse(Schema):
 
 class ReviewReport(Schema):
     task_id: UUID
+    base_sha: CommitSHA
     head_sha: CommitSHA
-    status: Literal["completed", "failed"]
+    status: Literal["completed", "degraded", "failed"]
     summary: str
     findings: list[Finding] = Field(default_factory=list)
     diagnostics: list[Diagnostic] = Field(default_factory=list)
@@ -135,15 +138,20 @@ class ReviewReport(Schema):
 
     @model_validator(mode="after")
     def consistent_error(self) -> "ReviewReport":
-        if (self.status == "failed") != (self.error is not None):
-            raise ValueError("failed report requires error; completed report forbids error")
+        if self.status == "failed" and self.error is None:
+            raise ValueError("failed report requires error")
+        if self.status == "completed" and self.error is not None:
+            raise ValueError("completed report forbids error")
+        if self.status == "degraded" and not self.diagnostics:
+            raise ValueError("degraded report requires diagnostics")
         return self
 
 
 class ReviewTask(Schema):
     id: UUID
     repository: RepositoryName
-    pr_number: int = Field(gt=0)
+    pr_number: int = Field(gt=0, le=SQLITE_MAX_INTEGER)
+    base_sha: CommitSHA
     head_sha: CommitSHA
     status: TaskStatus
     is_mock: bool = False
@@ -161,10 +169,10 @@ class TaskList(Schema):
 
 class CreateReviewRequest(Schema):
     repository: RepositoryName
-    pr_number: int = Field(gt=0)
+    pr_number: int = Field(gt=0, le=SQLITE_MAX_INTEGER)
 
 
 class HealthResponse(Schema):
     status: Literal["ok"] = "ok"
     service: str
-    mode: Literal["mock", "unconfigured"]
+    mode: Literal["mock", "real", "unconfigured"]

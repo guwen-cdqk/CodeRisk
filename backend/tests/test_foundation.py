@@ -48,20 +48,29 @@ def test_error_envelope(client, url, status, code):
     assert response.json()["request_id"] == response.headers["x-request-id"]
 
 
-def test_submission_is_explicitly_unimplemented(client):
+def test_mock_submission_returns_configuration_error(client):
     response = client.post("/api/v1/reviews", json={"repository": "a/b", "pr_number": 1})
-    assert response.status_code == 501
-    assert response.json()["error"]["code"] == "NOT_IMPLEMENTED"
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "NOT_CONFIGURED"
     assert (
         client.post("/api/v1/reviews", json={"repository": "bad", "pr_number": 0}).status_code
         == 422
     )
 
 
-def test_mock_disabled_is_not_silent_success():
-    with TestClient(create_app(Settings(_env_file=None, mock_enabled=False))) as client:
+def test_mock_disabled_reads_empty_database_without_creating_fake_tasks(tmp_path):
+    settings = Settings(_env_file=None, mock_enabled=False, review_db=tmp_path / "reviews.db")
+    with TestClient(create_app(settings)) as client:
         assert client.get("/health").json()["mode"] == "unconfigured"
-        assert client.get("/api/v1/tasks").status_code == 503
+        assert client.get("/api/v1/tasks").json() == {
+            "items": [],
+            "total": 0,
+            "limit": 20,
+            "offset": 0,
+        }
+        response = client.post("/api/v1/reviews", json={"repository": "a/b", "pr_number": 1})
+        assert response.status_code == 503
+        assert response.json()["error"]["code"] == "NOT_CONFIGURED"
 
 
 @pytest.mark.parametrize("path", ["../x.py", "/x.py", "C:/x.py", "a\\b.py", "a//b.py"])
@@ -74,7 +83,13 @@ def test_line_range_and_report_state():
     with pytest.raises(ValidationError):
         SourceLocation(path="a.py", start_line=3, end_line=2)
     with pytest.raises(ValidationError):
-        ReviewReport(task_id=uuid4(), head_sha="a" * 40, status="failed", summary="failure")
+        ReviewReport(
+            task_id=uuid4(),
+            base_sha="b" * 40,
+            head_sha="a" * 40,
+            status="failed",
+            summary="failure",
+        )
 
 
 def test_pr_roundtrip_contract():

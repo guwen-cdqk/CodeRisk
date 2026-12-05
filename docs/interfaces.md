@@ -28,45 +28,46 @@
 5. 时间由实现者使用带时区 UTC；当前模型并未全面拒绝外部传入无时区时间，需要保持此约定。
 6. 静态与 AI 发现分别标 source=static/ai。C 保留有效静态发现并去重，不能让模型随意抹掉证据。
 
-当前 Task 状态为 queued/running/completed/failed；Report 为 completed/failed，failed 必须有 error，completed 禁止有 error。
+A-03 的 Q-05 草案为 Task、Report 增加必填 `base_sha` 和终态 `degraded`。Task 另有 `queued`、`running`，Task 与 Report 共享 `completed`、`failed`、`degraded` 终态。
+`failed` 必须有 error，`completed` 禁止有 error，`degraded` 必须有 diagnostics，可带 error。AnalysisResult 仍携带 head，调用时由 A 传入固定的完整快照。
 发布状态独立为 not_requested/pending/published/failed。评论失败不反转已经保存的审查结果。
-
-“AI 失败保留静态结果并明显降级”已确认，但当前 Schema 不能直接返回 degraded。
-拟议状态、任务/报告新增 base_sha、去重及事务接口升级见 [Q-05](decisions.md#q05)；不要把草案当成现有接口。
+完整快照受理与去重原则已确认，字段和状态契约仍待团队评审。详见 [Q-05](decisions.md#q05)。
 
 ## 3. Python 模块调用
 
-下面是当前 Protocol 的方法摘要；A-01 已提供独立的 [fetch_pull_request 实现](a01-github-fetch.md)，
-C-01 提供第 5 节的 FakeReviewer，其余真实业务端口仍待实现。详细参数和返回类型直接查 [契约代码](../backend/app/services/contracts.py)。
-B-01 已有独立 `parse_patch(path, patch, truncated=False)` 解析器；它是 B 的内部步骤，尚未实现完整 CodeAnalyzer.analyze。
+下面是 A-03 分支的 Protocol 摘要。详细签名见 [契约代码](../backend/app/services/contracts.py)。
 
 | Protocol / 方法 | 输入 → 输出 | 实现者与边界 |
 |---|---|---|
-| GitHubGateway.fetch_pull_request | repository、number → PullRequestData | A，按固定 SHA 获取数据 |
-| GitHubGateway.publish_report | PR、报告 → 评论 URL | A，保存完成后发布；评论定位细则待确认 |
+| PullRequestSource.fetch_pull_request | repository、number → PullRequestData | A-01，按固定 SHA 获取数据 |
+| GitHubGateway.publish_report | PR、报告 → 评论 URL | A-04，发布及标记约定仍待 Q-09 |
 | CodeAnalyzer.analyze | PullRequestData → AnalysisResult | B，同步本地解析，不网络请求、不执行代码、不写库 |
 | AIReviewer.review | task_id、PR、分析结果 → ReviewReport | C，异步模型 I/O，不获取 PR/创建任务/存库/发布 |
 | ReviewCoordinator.submit | CreateReviewRequest → ReviewTask | A，取得快照、去重并安排执行 |
 | ReviewCoordinator.run | task_id → 无返回值，保存状态和结果 | A，加载固定快照，调用 B/C |
-| ReviewRepository | create_if_absent、get_task、list_tasks、save_task、save_report、get_report | A；当前接口尚不足以明确表达快照保存与原子完成，见 Q-05 |
+| ReviewRepository.create_if_absent | queued 任务和 PR 快照 → (任务, 是否新建) | A，同一事务保存任务与快照 |
+| ReviewRepository.find_snapshot / get_snapshot | 完整快照键 / task_id → 任务 / 快照 | A，Webhook 优先复用，A-04 可按任务查快照 |
+| ReviewRepository.claim | task_id → (running 任务, 固定快照) 或 None | A，只认领 queued 任务 |
+| ReviewRepository.finish | ReviewReport → 无返回值 | A，校验当前 running 任务，原子保存报告和终态 |
+| ReviewRepository.get_task / list_tasks / get_report | 任务标识或分页 → 任务、列表或报告 | A，读取已提交数据 |
 
 B 的同步分析由 A 放在线程执行；async 本身不会自动把 CPU 工作变快。装配层可以导入具体实现，其他模块只依赖公共类型和约定。
 可预期失败使用 ModuleError，错误 message 必须脱敏。个别文件受限用 partial+diagnostics，整体无法分析用 failed；A 不在整体分析失败后继续调模型。
 
-## 4. HTTP：当前行为与待实现目标
+## 4. HTTP 行为
 
-| 路径 | 当前实际行为 | 目标 |
-|---|---|---|
-| GET /health | 200，status/service/mode | 存活检查，不代表外部依赖就绪 |
-| GET /api/v1/tasks?limit=20&offset=0 | 固定 Mock TaskList | 真实分页，limit 1–100、offset≥0，稳定排序 |
-| GET /api/v1/tasks/{task_id} | 示例任务或 404 | 真实 ReviewTask；无任务 404 |
-| GET /api/v1/tasks/{task_id}/report | 示例报告或 404 | 真实报告；有任务未生成报告时 409 REPORT_NOT_READY |
-| POST /api/v1/reviews | 合法请求返回 501 | 输入 repository/pr_number，202 ReviewTask；重复返回已有任务 |
-| POST /api/v1/webhooks/github | 已注册，无关事件 204，错误签名 401。默认装配对需受理的合法事件返回 503 | 注入持久化协调器后，可靠受理返回 202，见 [A-02 接入说明](a02-github-webhook.md) |
-| POST /api/v1/tasks/{task_id}/retry | 未注册，404 | 拟议接口，见 [Q-07](decisions.md#q07) |
+| 路径 | A-03 行为 |
+|---|---|
+| GET /health | 200，status/service/mode。mode 为 mock、unconfigured 或 real，real 表示已装配快照网关与分析器 |
+| GET /api/v1/tasks?limit=20&offset=0 | 真实模式按受理顺序倒序。limit 1–100，offset 0 到 2⁶³−1，超界返回 422 |
+| GET /api/v1/tasks/{task_id} | 已保存任务，任务不存在时返回 404 TASK_NOT_FOUND |
+| GET /api/v1/tasks/{task_id}/report | 已保存报告。任务不存在时返回 404，任务存在且报告未生成时返回 409 REPORT_NOT_READY |
+| POST /api/v1/reviews | 输入 repository/pr_number。持久化受理后返回 202 ReviewTask，按完整快照复用任务。提交依赖缺失时返回 503 NOT_CONFIGURED |
+| POST /api/v1/webhooks/github | 合法待审事件在任务与 delivery 均已保存后返回 202。详见 [A-02](a02-github-webhook.md) |
+| POST /api/v1/tasks/{task_id}/retry | 未注册，见 [Q-07](decisions.md#q07) |
 
-OpenAPI 虽声明 POST /reviews 的成功模型为 202，目前函数仍返回 501。关闭 Mock 后读取为 503；A 还需替换 store_for 和依赖装配。
-A-01 适配器已实施服务端允许仓库检查；HTTP 提交入口尚未装配该适配器。前端不传令牌或任意抓取 URL。
+Mock 模式的 GET 保留内置示例。真实模式的 GET 查询 SQLite，提交依赖缺失时仍可读取历史。
+手动提交只接收仓库和 PR 编号，凭证、允许列表由服务端配置，GitHub API 主机由 A-01 固定。
 
 错误统一为：
 
@@ -74,8 +75,7 @@ A-01 适配器已实施服务端允许仓库检查；HTTP 提交入口尚未装�
 {"error":{"code":"TASK_NOT_FOUND","message":"Task not found","retryable":false},"request_id":"00000000-0000-4000-8000-000000000001"}
 ```
 
-X-Request-ID 响应头与错误体相同，由服务端生成。当前 404/422/500/501/503 已声明此模型，未来 401/403/409/502 等需 A 补齐。
-TypeScript 当前是展示字段子集，D 需补 error/diagnostics 和已评审的新状态；不能凭页面需要擅自改字段名。
+X-Request-ID 响应头与错误体相同，由服务端生成。TypeScript 类型和详情页同步了拟议的 base SHA、降级状态和报告读取逻辑，待 D 评审。
 
 <a id="fake-reviewer"></a>
 
@@ -103,7 +103,8 @@ analysis = AnalysisResult.model_validate(sample["analysis"])
 reviewer: AIReviewer = FakeReviewer()
 report = asyncio.run(reviewer.review(task.id, pr, analysis))
 assert report.is_mock and report.task_id == task.id
-assert report.head_sha == pr.head_sha and report.findings == analysis.findings
+assert report.base_sha == pr.base_sha and report.head_sha == pr.head_sha
+assert report.findings == analysis.findings
 assert ReviewReport.model_validate_json(report.model_dump_json()) == report
 print(report.model_dump_json(indent=2))
 ```

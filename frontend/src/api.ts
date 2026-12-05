@@ -1,4 +1,4 @@
-// Current backend contract. Proposed states are intentionally not enabled here.
+// A-03 contract, including the proposed Q-05 snapshot and degraded status fields.
 export interface ErrorDetail {
   code: string;
   message: string;
@@ -13,8 +13,9 @@ export interface ReviewTask {
   id: string;
   repository: string;
   pr_number: number;
+  base_sha: string;
   head_sha: string;
-  status: "queued" | "running" | "completed" | "failed";
+  status: "queued" | "running" | "completed" | "degraded" | "failed";
   publication_status: "not_requested" | "pending" | "published" | "failed";
   error: ErrorDetail | null;
   created_at: string;
@@ -37,8 +38,9 @@ export interface Finding {
 }
 export interface ReviewReport {
   task_id: string;
+  base_sha: string;
   head_sha: string;
-  status: "completed" | "failed";
+  status: "completed" | "degraded" | "failed";
   summary: string;
   findings: Finding[];
   diagnostics: Diagnostic[];
@@ -57,7 +59,7 @@ export interface CreateReviewRequest {
   pr_number: number;
 }
 export interface Health {
-  mode: "mock" | "unconfigured";
+  mode: "mock" | "real" | "unconfigured";
   status: "ok";
   service: string;
 }

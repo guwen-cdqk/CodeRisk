@@ -2,10 +2,7 @@
 
 基于 Python 代码变更分析的 AI Pull Request 风险审查系统。
 
-**后端和前端可在 Mock 模式运行；A-01 GitHub 快照适配器已实现并有离线测试，尚未接入 HTTP 流程。
-B-01 Diff 与 B-02 AST 定位已合并；A-02 Webhook 已提供接入点，默认未配置正式协调器。
-静态规则、AI 完整审查、任务协调和任务/报告数据库仍待实现。
-C-02 已提供默认关闭的可选模型适配器与离线测试，尚未接入报告流程。**
+**A-03 提供 SQLite 任务受理、报告查询和 A-02 Webhook 装配。默认保留 Mock 开发模式。本分支在 A-03 Draft 上集成 C-02/C-03；真实模型和 B-03 仍待联调，不代表 main 已升级。**
 
 <a id="documentation"></a>
 
@@ -23,6 +20,7 @@ C-02 已提供默认关闭的可选模型适配器与离线测试，尚未接入
 | [决策记录](docs/decisions.md) | 已确定方向、待讨论的接口/预算/部署方案 |
 | [A：后端与 GitHub](docs/roles/a-backend-github.md) | PR 获取、Webhook、任务协调、存储与评论 |
 | [A-01 适配器说明](docs/a01-github-fetch.md) | 配置、快照校验、错误策略与支持范围 |
+| [A-03 任务说明](docs/a03-review-tasks.md) | SQLite、任务执行、配置和联调边界 |
 | [B：代码分析](docs/roles/b-code-analysis.md) | Diff、AST、函数定位、静态规则 |
 | [C：AI 审查](docs/roles/c-ai-review.md) | 模型适配、证据校验、质量与架构协调 |
 | [C-02 适配器说明](docs/c02-model-adapter.md) | 输入范围、配置、离线测试及未校验草稿的使用限制 |
@@ -30,7 +28,7 @@ C-02 已提供默认关闭的可选模型适配器与离线测试，尚未接入
 | [D：前端与测试部署](docs/roles/d-frontend-testing.md) | 页面、API、集成/E2E、CI 和部署 |
 
 每条规则只在所属文档维护，角色文档引用公共约定。需求中的“作者/审查者/维护者”是使用角色，A/B/C/D 是开发分工。
-拟议方案不代表现有功能，业务代码尚未因此改动。
+A-03 分支实现的拟议公共契约仍待团队评审。
 
 ```text
 docs/
@@ -86,7 +84,7 @@ npm run dev
 ```
 
 在 `frontend/` 执行 `npm run build`，同时检查 TypeScript 和构建。
-后端包含基础接口、A-01 GitHub 适配器和 C-01 Fake Reviewer 测试；完整浏览器 E2E 和真实业务闭环仍待开发。
+后端包含快照、Webhook、任务事务和离线 HTTP 流程测试。授权 GitHub 与模型联调仍待完成。
 
 ## 工程约定
 

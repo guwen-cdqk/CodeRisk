@@ -4,6 +4,7 @@
     "id": "00000000-0000-4000-8000-000000000001",
     "repository": "demo/coderisk",
     "pr_number": 1,
+    "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "status": "completed",
     "publication_status": "not_requested",
@@ -66,6 +67,7 @@
   },
   "report": {
     "task_id": "00000000-0000-4000-8000-000000000001",
+    "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "status": "completed",
     "summary": "MOCK：未执行 AI 审查，仅保留上游发现；空发现不代表代码安全。",

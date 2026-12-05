@@ -32,11 +32,11 @@ Docker Compose 将命名卷 `coderisk-data` 挂载到该目录。独立运行容
 | 204 | 事件无需受理 |
 | 400 / 401 / 413 / 422 | 请求体传输中断、验签失败、请求体超限、请求头或 JSON/字段非法 |
 | 403 | 待审查事件的仓库未获允许 |
-| 409 | 相同 delivery ID 已用于另一份需审查的请求体 |
+| 409 | delivery ID 与已保存的请求体冲突，或 A-03 获取到的快照与事件不符 |
 | 503 | 缺少密钥、缺少正式协调器、投递库不可用，或协调器受理失败 |
 
-错误使用统一 `ErrorResponse`，协调器的安全 `ModuleError` 直接传播。默认应用没有生产受理适配器，
-对通过验证且需审查的事件返回 `WEBHOOK_COORDINATOR_NOT_CONFIGURED`。离线测试注入 SQLite Fake Coordinator。
+错误使用统一 `ErrorResponse`，协调器的安全 `ModuleError` 直接传播。默认 Mock 模式对需审查事件返回
+`WEBHOOK_COORDINATOR_NOT_CONFIGURED`。关闭 Mock 后使用 A-03 适配器，缺少新任务所需依赖时返回 503。
 
 ## 投递与任务的恢复
 
@@ -58,9 +58,7 @@ Docker Compose 将命名卷 `coderisk-data` 挂载到该目录。独立运行容
 只有新建者才能安排该任务执行。找到原任务时直接复用，即使 PR 后来发生变化。没有原任务时，要核对实际快照与事件 SHA 一致；
 快照无法取得或已变化时明确失败，不能把另一个快照当成该投递的任务。返回 `ReviewTask` 前，任务须已提交且能够查询。
 
-现有公共 `CreateReviewRequest` 只有仓库和编号，`ReviewTask` 只有 head SHA，旧 `ReviewRepository` 的去重约定也未包括 base SHA。
-现阶段路由能检查返回任务的仓库、编号和 head，base 必须由注入的适配器保证。A-03 需与 C 及消费方确认快照绑定及原子受理方式后再装配，
-并让正式查询读到该任务库。评论发布前的状态与快照复核属于 A-04。
+A-03 的 Q-05 草案为 `ReviewTask` 增加了 `base_sha`，A-02 在写入 delivery 前检查仓库、编号与两侧 SHA。
+关闭 Mock 的应用默认使用 `ReviewCoordinator.submit_webhook`，保留显式注入入口供离线测试。评论发布前的状态与快照复核属于 A-04。
 
-离线测试使用两个临时 SQLite 文件，包含进程终止、提交前后失败、重投、快照去重和并发。生产查询、真实 GitHub Webhook
-和真实 GitHub/AI 请求尚未联调。
+离线测试使用两个临时 SQLite 文件，覆盖正式 HTTP 查询、投递写入失败后重送、快照去重与并发。真实 GitHub Webhook 和模型请求仍待联调。

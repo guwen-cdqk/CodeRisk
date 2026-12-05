@@ -28,12 +28,9 @@ flowchart TD
 已有 FastAPI 入口、健康检查、环境配置、日志和统一错误；公共模型和接口约定已经定义。
 网页可以展示一个固定 Mock 任务及报告；已有 A-01 快照适配器、独立 Fake Reviewer 与共同样例，以及对应离线测试、CI 和 Docker 配置。
 
-A-01 已提供独立的 [GitHub 快照适配器](a01-github-fetch.md)，尚未装配到 HTTP 流程；
+[A-03](a03-review-tasks.md) 在关闭 Mock 时装配 A-01 快照适配器、A-02 Webhook、协调器和 SQLite 查询。
 B-01 已提供文件级 Diff 解析，B-02 已提供独立 [AST 函数定位与上下文](b02-python-ast.md)。
-A-02 已提供 [Webhook 接收与投递去重](a02-github-webhook.md)，默认未装配正式协调器，需受理的合法事件返回 503。
-任务协调器、任务/报告数据库、B-03 静态规则与统一 analyzer、完整 AI 审查仍待实现。
-C-02 的[可选模型适配器](c02-model-adapter.md)默认关闭，仅输出未经证据校验的草稿，尚未接入 HTTP。
-合法提交请求仍返回 501；关闭 Mock 后查询返回 503，不会自动启用真实服务。
+B-03 统一 analyzer 和真实 LLM 仍待接入。提交依赖未配置时返回 503，已有持久化任务仍可查询。
 Docker 配置尚未完成启动实测，完整业务和浏览器 E2E 仍待实现。现有测试不代表这些业务已验证。
 
 ## 3. 当前文件分别做什么
@@ -42,7 +39,7 @@ Docker 配置尚未完成启动实测，完整业务和浏览器 E2E 仍待实�
 
 | 位置 | 作用 | 主要维护者 |
 |---|---|---|
-| `backend/app/main.py` | 创建 FastAPI、装配依赖、注册日志/错误/路由；当前装配 Mock | A，C 协调跨模块变更 |
+| `backend/app/main.py` | 创建 FastAPI、装配依赖、注册日志、错误和路由，装配 Mock 或 SQLite 服务 | A，C 协调跨模块变更 |
 | `backend/app/api/routes/reviews.py` | HTTP 校验和任务/报告入口，调用内部服务 | A |
 | `backend/app/core/config.py` | Settings、环境读取与日志配置 | A；C 补模型配置 |
 | `backend/app/core/errors.py` | 可安全向调用方展示的公共模块异常 | C 协调，全员使用 |
@@ -61,7 +58,7 @@ Docker 配置尚未完成启动实测，完整业务和浏览器 E2E 仍待实�
 | `.github/`、Dockerfile、Compose | 协作模板、CI、开发容器配置 | D 牵头，全员配合 |
 
 main.py 只做装配，路由只处理 HTTP；不要把解析器或提示词逻辑放进它们。
-当前页面请求实际走 `api.ts → reviews.py → MockReadStore → JSON → 页面`。
+页面请求由 `api.ts` 发往 HTTP 路由，在 Mock 模式查询示例，在真实存储模式查询 SQLite。
 
 ## 4. 业务开始实现时再创建的目录
 
@@ -89,6 +86,6 @@ frontend/src/
 - Pydantic 模型：交换数据时能检查格式；不能证明风险判断正确。
 - Protocol：约定调用方式，可用 fake 独立测试；不会自动产生业务实现。
 - 依赖注入：把 analyzer/reviewer 等对象传给协调器，不让模块依赖彼此内部实现。
-- SQLite、单进程后台任务：首版计划采用的简单方案，仍需实现事务与重启恢复。
+- SQLite 事务与单进程后台执行已接入 A-03，重启恢复由 A-04 负责。
 
 暂不引入任务队列、微服务或完整语义图。重要选择和待确认细则集中在 [决策记录](decisions.md)，公共数据与调用规则见 [接口约定](interfaces.md)。

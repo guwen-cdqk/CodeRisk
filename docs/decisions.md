@@ -45,9 +45,11 @@ C-02 已提供[可选模型适配器](c02-model-adapter.md)，默认关闭。Dee
 
 ## Q-05：现有接口与拟议升级
 
+A-03 分支实现以下公共契约草案，待 C 协调、B/D 评审。团队已确认持久化受理和完整快照去重，未冻结具体 DTO、事务接口或降级状态。见 [Issue #5 的确认记录](https://github.com/guwen-cdqk/CodeRisk/issues/5#issuecomment-6949620419)。
+
 ### 降级完成
 
-当前 Task/Report 没有 degraded。建议 Task 增加该终态，Report 也增加 degraded，D 同步类型、页面与轮询。
+草案为 Task 和 Report 增加 degraded，D 同步类型与报告读取。
 completed 不带 error；failed 必须有 error；degraded 必须有说明限制的 diagnostics，可带相关 error。
 
 | 情况 | 建议处理 |
@@ -63,22 +65,24 @@ completed 不带 error；failed 必须有 error；degraded 必须有说明限制
 
 ### 完整快照与去重
 
-PR 数据已有 base/head，但当前 Task/Report 只有 head。建议后两者也增加必填 base_sha，唯一键使用 repository/PR/base/head。
+草案为 Task/Report 增加必填 base_sha，任务唯一键采用已确认的 repository/PR/base/head。
 相同快照返回原任务；base 或 head 改变都创建新任务，避免 base 变化后误用旧 Diff。
 run 使用已保存的固定快照；原快照清理后只能按原 SHA 重取，无法取得则报 SNAPSHOT_UNAVAILABLE，不悄悄切到新版本。
 
 ### 事务保存
 
-当前两个独立 save 方法不能自动保证一致性。建议评审以下存储端口变化后，再修改 Protocol：
+草案以以下存储端口替换独立的任务与报告保存方法。
 
 ```text
-create_if_absent(task, pr) -> (task, created)   # 一次事务写快照和 queued 任务
+create_if_absent(task, pr) -> (task, created)
+find_snapshot(repository, pr_number, base_sha, head_sha) -> ReviewTask | None
 get_snapshot(task_id) -> PullRequestData | None
-finish(task, report) -> None                  # 一次事务写报告与终态
+claim(task_id) -> (running_task, pr) | None
+finish(report) -> None
 ```
 
-finish 校验 task_id/base/head 一致。数据库写失败不能继续发布评论，也不能承诺错误状态本身一定已成功落库。
-存储至少需要任务、受限快照、报告、已受理 delivery 的记录。单进程重启将遗留任务标中断，不宣称有可靠分布式队列。
+finish 根据报告 ID 读取 running 任务，校验 base/head 与 Mock 标志，并从报告生成匹配的终态。事务失败时保留此前已提交的状态。
+A-03 将进程退出后的 queued/running 保留供查询，A-04 负责标记中断和恢复。Q-04 尚无确认的清理期限，A-03 保留原始快照与报告并使用独立 delivery 库。
 
 <a id="q07"></a>
 

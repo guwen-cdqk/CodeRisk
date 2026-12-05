@@ -14,6 +14,7 @@ class MockReadStore:
             id=DEMO_ID,
             repository="demo/coderisk",
             pr_number=1,
+            base_sha="b" * 40,
             head_sha="a" * 40,
             status="completed",
             is_mock=True,
@@ -21,6 +22,7 @@ class MockReadStore:
         )
         self.report = ReviewReport(
             task_id=DEMO_ID,
+            base_sha=self.task.base_sha,
             head_sha=self.task.head_sha,
             status="completed",
             summary="MOCK：仅用于接口联调，未执行代码分析或 AI 审查；空发现不代表代码安全。",
@@ -28,7 +30,13 @@ class MockReadStore:
             generated_at=self.task.created_at,
         )
 
-    def list_tasks(self, limit: int, offset: int) -> TaskList:
+    async def get_task(self, task_id: UUID) -> ReviewTask | None:
+        return self.task if task_id == self.task.id else None
+
+    async def get_report(self, task_id: UUID) -> ReviewReport | None:
+        return self.report if task_id == self.task.id else None
+
+    async def list_tasks(self, limit: int, offset: int) -> TaskList:
         return TaskList(
             items=[self.task][offset : offset + limit], total=1, limit=limit, offset=offset
         )

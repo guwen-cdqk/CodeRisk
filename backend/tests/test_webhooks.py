@@ -56,6 +56,7 @@ class FakeCoordinator:
                 id=uuid4(),
                 repository=snapshot.repository,
                 pr_number=snapshot.pr_number,
+                base_sha=snapshot.base_sha,
                 head_sha=snapshot.head_sha,
                 status=TaskStatus.QUEUED,
                 is_mock=True,
@@ -766,12 +767,13 @@ def test_coordinator_module_error_is_preserved(webhook):
     assert not fake.path.exists()
 
 
-def test_wrong_task_result_does_not_mark_delivery(webhook):
+@pytest.mark.parametrize("sha_field", ["base_sha", "head_sha"])
+def test_wrong_task_result_does_not_mark_delivery(webhook, sha_field):
     settings, fake = webhook
 
     async def submit(snapshot):
         task = await fake.submit(snapshot)
-        return task.model_copy(update={"head_sha": "d" * 40})
+        return task.model_copy(update={sha_field: "d" * 40})
 
     with TestClient(create_app(settings, webhook_submitter=submit)) as client:
         assert_error(send(client), 503, "WEBHOOK_SUBMIT_MISMATCH", retryable=True)
