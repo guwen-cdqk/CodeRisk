@@ -1,6 +1,8 @@
 import logging
+from contextlib import AsyncExitStack, asynccontextmanager
 from uuid import uuid4
 
+import httpx
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -10,7 +12,12 @@ from app.api.routes.reviews import router as reviews_router
 from app.api.routes.webhooks import router as webhooks_router
 from app.core.config import Settings, configure_logging
 from app.core.errors import ModuleError
+from app.db.sqlite import SQLiteReviewRepository
+from app.integrations.github import GitHubGateway
+from app.reviewers.fake import FakeReviewer
 from app.schemas.models import ErrorDetail, ErrorResponse, HealthResponse
+from app.services.contracts import AIReviewer, CodeAnalyzer, PullRequestSource
+from app.services.coordinator import ReviewCoordinator
 from app.services.mock_store import MockReadStore
 from app.services.webhook_deliveries import WebhookDeliveryStore, WebhookSubmitter
 
@@ -18,17 +25,65 @@ logger = logging.getLogger("coderisk")
 
 
 def create_app(
-    settings: Settings | None = None, *, webhook_submitter: WebhookSubmitter | None = None
+    settings: Settings | None = None,
+    *,
+    webhook_submitter: WebhookSubmitter | None = None,
+    gateway: PullRequestSource | None = None,
+    analyzer: CodeAnalyzer | None = None,
+    reviewer: AIReviewer | None = None,
 ) -> FastAPI:
     settings = settings or Settings()
     configure_logging(settings.log_level)
+    repository = None if settings.mock_enabled else SQLiteReviewRepository(settings.review_db)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        if repository is None:
+            yield
+            return
+        async with AsyncExitStack() as resources:
+            snapshot_gateway = gateway
+            token = (
+                settings.github_token.get_secret_value().strip() if settings.github_token else ""
+            )
+            if snapshot_gateway is None and token:
+                client = await resources.enter_async_context(
+                    httpx.AsyncClient(headers={"Authorization": f"Bearer {token}"})
+                )
+                snapshot_gateway = GitHubGateway(
+                    client, allowed_repositories=settings.github_allowed_repositories
+                )
+            review_engine = reviewer if reviewer is not None else FakeReviewer()
+            coordinator = ReviewCoordinator(
+                snapshot_gateway,
+                analyzer,
+                review_engine,
+                repository,
+                reviewer_is_mock=isinstance(review_engine, FakeReviewer),
+            )
+            app.state.coordinator = coordinator
+            if webhook_submitter is None:
+                app.state.webhook_submitter = coordinator.submit_webhook
+            if snapshot_gateway is not None and analyzer is not None:
+                app.state.mode = "real"
+            try:
+                yield
+            finally:
+                await coordinator.close()
+                app.state.coordinator = None
+                app.state.webhook_submitter = webhook_submitter
+                app.state.mode = "unconfigured"
+
     application = FastAPI(
         title=settings.app_name,
         version="0.1.0",
-        responses={code: {"model": ErrorResponse} for code in (404, 422, 500, 501, 503)},
+        lifespan=lifespan,
+        responses={code: {"model": ErrorResponse} for code in (404, 422, 500, 503)},
     )
     application.state.settings = settings
-    application.state.mock_store = MockReadStore()
+    application.state.coordinator = None
+    application.state.mode = "mock" if settings.mock_enabled else "unconfigured"
+    application.state.review_store = repository if repository is not None else MockReadStore()
     application.state.webhook_submitter = webhook_submitter
     application.state.webhook_deliveries = WebhookDeliveryStore(settings.github_webhook_delivery_db)
 
@@ -84,9 +139,7 @@ def create_app(
 
     @application.get("/health", response_model=HealthResponse, tags=["health"])
     def health() -> HealthResponse:
-        return HealthResponse(
-            service=settings.app_name, mode="mock" if settings.mock_enabled else "unconfigured"
-        )
+        return HealthResponse(service=settings.app_name, mode=application.state.mode)
 
     application.include_router(reviews_router)
     application.include_router(webhooks_router)

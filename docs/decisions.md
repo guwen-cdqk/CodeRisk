@@ -12,9 +12,9 @@
 - 模块化单体、公共模型与 Protocol；不执行 PR 代码，不训练模型，不提前引入复杂基础设施。
 - 五周按目标推进，每周对齐调整；各成员写自己的单测，D 负责跨模块验证。
 
-## 待讨论总览
+## 决策总览
 
-以下建议未冻结，不要求组员未经讨论全部实现。A-01/B-01/C-01/D-01 可以先基于当前模型独立开工。
+除标为已确认的条目外，以下建议未冻结，不要求组员未经讨论全部实现。
 
 | 编号 | 要确定的内容 | 当前建议 | 何时由谁确认 |
 |---|---|---|---|
@@ -22,7 +22,7 @@
 | Q-02 | 模型、费用及代码发送范围 | 一个 provider，C 管理 Key，仅发送必要片段 | 真实 AI 接入前，C/维护者 |
 | Q-03 | 文件、上下文、队列和超时限制 | 先保守设限，实测后调整 | 共享演示前，A/B/C/D |
 | Q-04 | 快照/报告保留与清理 | 原始源码短期保留，报告独立保存 | 存储实现前，A/C/维护者 |
-| Q-05 | 降级状态、完整快照、事务接口 | 按下文草案升级现有契约 | A-03/C-03 前，A/C，B/D Review |
+| Q-05 | 降级状态、完整快照、事务接口 | 已确认，以下文约定为准 | 2026-12-05，负责人授权 Codex 统一验证 |
 | Q-06 | 部署位置与访问保护 | 先本机；共享实例只供团队访问 | Webhook/共享部署前，A/D/维护者 |
 | Q-07 | 手动输入和重试操作 | 仓库+编号，按需加链接；审查/发布分开重试 | D-01/A-03 前，A/D/C |
 | Q-08 | draft/关闭/合并/base 更新事件 | draft 暂不自动，关闭后不新建；base 更新识别新快照 | A-02 前，A/C |
@@ -40,14 +40,20 @@
 
 <a id="q05"></a>
 
-## Q-05：现有接口与拟议升级
+## Q-05：已确认的任务与报告接口
+
+状态：2026-12-05 已确认。项目负责人授权 Codex 统一检查 A/B/C/D 的接口兼容性，本次不要求每位成员重复阅读代码；这不表示各成员分别提交了 Review。结论与验证记录见 [PR #9](https://github.com/guwen-cdqk/CodeRisk/pull/9)。此前已确认的持久化受理与完整快照去重见 [Issue #5](https://github.com/guwen-cdqk/CodeRisk/issues/5#issuecomment-6949620419)。
+
+确认依据：A-03 与已合并 B-03 的 404 项后端测试、28 项前端测试、类型检查及构建通过；真实本地 HTTP/SQLite 与前端完成桌面、手机的正常/降级四种流程。另在本地 C 联调分支完成 522 项后端测试，覆盖正式 Reviewer 与模拟 DeepSeek/Qwen HTTP。C 的该实现尚未上传；所有验证均未调用真实 GitHub/LLM。
+
+采用这些约定是为了避免部分审查被误认为完整成功、base 变化后复用旧报告，以及任务终态与报告分开写入造成不一致。确认范围是下面的数据和端口契约；模型选择、费用、数据清理、重试恢复与发布策略仍按各自条目推进。
 
 ### 降级完成
 
-当前 Task/Report 没有 degraded。建议 Task 增加该终态，Report 也增加 degraded，D 同步类型、页面与轮询。
+Task 和 Report 使用 degraded 表示审查不完整，前端已同步类型与报告读取。
 completed 不带 error；failed 必须有 error；degraded 必须有说明限制的 diagnostics，可带相关 error。
 
-| 情况 | 建议处理 |
+| 情况 | 约定处理 |
 |---|---|
 | 分析完整、AI 有效 | completed，合并有效发现 |
 | 分析部分受限但仍可用 | degraded，在有效范围审查并说明缺失 |
@@ -60,22 +66,24 @@ completed 不带 error；failed 必须有 error；degraded 必须有说明限制
 
 ### 完整快照与去重
 
-PR 数据已有 base/head，但当前 Task/Report 只有 head。建议后两者也增加必填 base_sha，唯一键使用 repository/PR/base/head。
+Task/Report 必填 base_sha，任务唯一键采用 repository/PR/base/head。
 相同快照返回原任务；base 或 head 改变都创建新任务，避免 base 变化后误用旧 Diff。
 run 使用已保存的固定快照；原快照清理后只能按原 SHA 重取，无法取得则报 SNAPSHOT_UNAVAILABLE，不悄悄切到新版本。
 
 ### 事务保存
 
-当前两个独立 save 方法不能自动保证一致性。建议评审以下存储端口变化后，再修改 Protocol：
+使用以下存储端口，替代独立的任务与报告保存方法。
 
 ```text
-create_if_absent(task, pr) -> (task, created)   # 一次事务写快照和 queued 任务
+create_if_absent(task, pr) -> (task, created)
+find_snapshot(repository, pr_number, base_sha, head_sha) -> ReviewTask | None
 get_snapshot(task_id) -> PullRequestData | None
-finish(task, report) -> None                  # 一次事务写报告与终态
+claim(task_id) -> (running_task, pr) | None
+finish(report) -> None
 ```
 
-finish 校验 task_id/base/head 一致。数据库写失败不能继续发布评论，也不能承诺错误状态本身一定已成功落库。
-存储至少需要任务、受限快照、报告、已受理 delivery 的记录。单进程重启将遗留任务标中断，不宣称有可靠分布式队列。
+finish 根据报告 ID 读取 running 任务，校验 base/head 与 Mock 标志，并从报告生成匹配的终态。事务失败时保留此前已提交的状态。
+A-03 将进程退出后的 queued/running 保留供查询，A-04 负责标记中断和恢复。Q-04 尚无确认的清理期限，A-03 保留原始快照与报告并使用独立 delivery 库。
 
 <a id="q07"></a>
 

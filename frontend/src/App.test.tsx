@@ -304,6 +304,35 @@ it("does not label an unconfigured service as mock", async () => {
   expect(screen.queryByText("Mock 联调环境")).not.toBeInTheDocument();
 });
 
+it("loads an incomplete report in SQLite mode and shows both snapshot SHAs", async () => {
+  const base = handle;
+  handle = (url) => {
+    if (url === "/health") return json({ mode: "real" });
+    if (url === `/api/v1/tasks/${task.id}`)
+      return json({ ...task, status: "degraded" });
+    if (url.endsWith("/report"))
+      return json({
+        ...report,
+        status: "degraded",
+        summary: "Review incomplete. Available static findings were retained.",
+      });
+    return base(url);
+  };
+  const user = userEvent.setup();
+  render(<App />);
+  expect(await screen.findByText("SQLite 任务服务")).toBeVisible();
+  expect(screen.queryByText("Mock 联调环境")).not.toBeInTheDocument();
+  await user.click(
+    await screen.findByRole("button", { name: "查看 demo/coderisk #1 报告" }),
+  );
+  expect(
+    await screen.findByText("Review incomplete. Available static findings were retained."),
+  ).toBeVisible();
+  expect(screen.getByText("审查不完整")).toBeVisible();
+  expect(screen.getByText(task.base_sha)).toBeVisible();
+  expect(screen.getByText(task.head_sha)).toBeVisible();
+});
+
 it("renders a completed empty report with an explicit safety limitation", async () => {
   const base = handle;
   handle = (url) =>

@@ -401,6 +401,7 @@ main {
   color: #a12b2b;
   background: #fceeee;
 }
+.status-degraded,
 .severity-medium {
   color: #80501a;
   background: #fcf1dc;

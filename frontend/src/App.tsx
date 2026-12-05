@@ -114,7 +114,9 @@ export function App() {
               ? "Mock 联调环境"
               : mode === "unconfigured"
                 ? "服务未配置"
-                : "连接状态待确认"}
+                : mode === "real"
+                  ? "SQLite 任务服务"
+                  : "连接状态待确认"}
           </span>
         </div>
         <main id="main-content" ref={content} tabIndex={-1}>
@@ -126,8 +128,10 @@ export function App() {
               {mode === "mock"
                 ? "当前展示联调数据，未执行真实审查。示例结果不代表代码正确或安全。"
                 : mode === "unconfigured"
-                  ? "真实审查服务尚未配置，请等待服务接入。"
-                  : "尚未确认服务运行模式，请以任务与报告中的数据来源标识为准。"}
+                  ? "审查提交服务尚未配置。"
+                  : mode === "real"
+                    ? "任务由服务端持久化。请在报告中核对审查状态和数据来源。"
+                    : "尚未确认服务运行模式，请以任务与报告中的数据来源标识为准。"}
             </p>
           </div>
           {page.name === "tasks" && (
