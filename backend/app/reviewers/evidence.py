@@ -153,10 +153,17 @@ def check_review(
         source = sides.get(key)
         if source is None or loc.end_line > len(source.lines):
             return False
-        if loc.end_line - loc.start_line + 1 > 50:
-            return False
         actual = "\n".join(source.lines[loc.start_line - 1 : loc.end_line]).strip()
-        if not actual or _lf(finding.evidence).strip() != actual:
+        evidence = _lf(finding.evidence).strip()
+        if not actual or not evidence:
+            return False
+        if finding.source == "static":
+            # B bounds its literal excerpt, while location covers the whole AST
+            # construct. Source/patch/range/scope checks still apply to that range.
+            if evidence not in actual:
+                return False
+        elif loc.end_line - loc.start_line + 1 > 50 or evidence != actual:
+            # AI must quote its complete claimed range, per the prompt contract.
             return False
         direct = any(loc.start_line <= line <= loc.end_line for line in source.changed)
         contextual = any(
