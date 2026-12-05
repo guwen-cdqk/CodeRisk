@@ -51,6 +51,23 @@ class _Function:
     depth: int
 
 
+@dataclass(frozen=True)
+class _ParsedSide:
+    path: str
+    side: Side
+    tree: ast.Module
+    lines: list[str]
+    changed_lines: list[int]
+
+
+def _python_paths(file: ChangedFile) -> dict[Side, str | None]:
+    old_path = (file.previous_path if file.status == "renamed" else None) or file.path
+    return {
+        "old": old_path if file.status != "added" and old_path.endswith(".py") else None,
+        "new": file.path if file.status != "removed" and file.path.endswith(".py") else None,
+    }
+
+
 def _functions(tree: ast.AST, limit: int) -> list[_Function]:
     """Iterative lexical traversal avoids recursion in our own visitor."""
     result = []
@@ -97,15 +114,19 @@ def locate_changed_functions(
     deepest containing function; decorators belong to their decorated function.
     No networking, filesystem reads, imports of PR code, eval or exec occur here.
     """
-    limits = limits or ASTLimits()
-    old_path = file.previous_path or file.path
-    relevant = {
-        "old": file.status != "added" and old_path.endswith(".py"),
-        "new": file.status != "removed" and file.path.endswith(".py"),
-    }
-    if not any(relevant.values()):
-        return FunctionAnalysis()
+    analysis, _ = _analyze_file(file, limits or ASTLimits())
+    return analysis
 
+
+def _analyze_file(
+    file: ChangedFile, limits: ASTLimits
+) -> tuple[FunctionAnalysis, tuple[_ParsedSide, ...]]:
+    """Share validated ASTs and changed lines with the static rules."""
+    paths = _python_paths(file)
+    if not any(paths.values()):
+        return FunctionAnalysis(), ()
+
+    sides: list[_ParsedSide] = []
     diagnostics: list[Diagnostic] = []
     functions: list[ChangedFunction] = []
     top_level: list[SourceLocation] = []
@@ -119,32 +140,33 @@ def locate_changed_functions(
 
     if file.status == "renamed" and file.previous_path is None:
         diagnose("PREVIOUS_PATH_MISSING", "Renamed file has no old path", file.path)
-        relevant["old"] = False
+        paths["old"] = None
 
     try:
         patch_fits = file.patch is None or _fits(file.patch, limits.max_patch_bytes)
     except UnicodeEncodeError:
         diagnose("PATCH_ENCODING_INVALID", "Diff contains invalid UTF-8 text", file.path)
-        return FunctionAnalysis(diagnostics=tuple(diagnostics), complete=False)
+        return FunctionAnalysis(diagnostics=tuple(diagnostics), complete=False), ()
     if not patch_fits:
         diagnose("PATCH_SIZE_LIMIT", "Diff exceeds the local byte limit", file.path)
-        return FunctionAnalysis(diagnostics=tuple(diagnostics), complete=False)
+        return FunctionAnalysis(diagnostics=tuple(diagnostics), complete=False), ()
 
     parsed: ParsedPatch = parse_patch(file.path, file.patch, truncated=file.patch_truncated)
     diagnostics.extend(parsed.diagnostics)
     complete = complete and not parsed.diagnostics
 
+    removed_lines = parsed.removed_line_numbers
+    added_lines = parsed.added_line_numbers
     # Unexpected edits to the non-existent side are not silently accepted.
-    if file.status == "added" and parsed.removed_line_numbers:
-        diagnose("DIFF_SIDE_INVALID", "Added file contains old-side edits", old_path)
-    if file.status == "removed" and parsed.added_line_numbers:
+    if file.status == "added" and removed_lines:
+        diagnose("DIFF_SIDE_INVALID", "Added file contains old-side edits", file.path)
+    if file.status == "removed" and added_lines:
         diagnose("DIFF_SIDE_INVALID", "Removed file contains new-side edits", file.path)
 
-    for side in ("old", "new"):
-        if not relevant[side]:
+    for side, path in paths.items():
+        if path is None:
             continue
-        path = old_path if side == "old" else file.path
-        changed = parsed.removed_line_numbers if side == "old" else parsed.added_line_numbers
+        changed = removed_lines if side == "old" else added_lines
         if not changed:
             continue
         content = file.old_content if side == "old" else file.new_content
@@ -183,6 +205,7 @@ def locate_changed_functions(
         except (RecursionError, MemoryError, OverflowError):
             diagnose("AST_RESOURCE_LIMIT", f"{side}: AST exceeds local resource limits", path)
             continue
+        sides.append(_ParsedSide(path, side, tree, lines, changed))
         selected: set[_Function] = set()
         ordered = sorted(enumerate(spans), key=lambda item: item[1].start)
         cursor = 0
@@ -215,4 +238,5 @@ def locate_changed_functions(
                     context=context,
                 )
             )
-    return FunctionAnalysis(tuple(functions), tuple(diagnostics), tuple(top_level), complete)
+    analysis = FunctionAnalysis(tuple(functions), tuple(diagnostics), tuple(top_level), complete)
+    return analysis, tuple(sides)
