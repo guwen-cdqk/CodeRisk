@@ -1,6 +1,6 @@
 # C：AI 审查与架构协调
 
-更新：2026-11-23。
+更新：2026-12-05。
 [文档导航](../../README.md#documentation) · [架构](../architecture.md) · [公共接口](../interfaces.md) · [协作流程](../development.md)
 
 ## 1. 我负责什么
@@ -17,7 +17,7 @@
 
 C-01 分支已经提供 [FakeReviewer](../../backend/app/reviewers/fake.py)、[共同 JSON 样例](../../backend/tests/fixtures/review_example.json)和 [11 个新增用例](../../backend/tests/test_reviewer.py)。
 调用方法与限制见 [接口文档示例](../interfaces.md#fake-reviewer)。
-C-02 已有[输入整理与可选模型适配器](../c02-model-adapter.md)，默认关闭，离线测试不收费；尚未实测真实模型，也未接入 HTTP 或最终报告流程。
+C-02 已有[输入整理与可选模型适配器](../c02-model-adapter.md)，默认关闭，离线测试不收费；本地 C-03 已与 A-03 Draft 离线联调，尚未实测真实模型或默认启用。
 
 ## 3. 当前阶段任务
 
@@ -38,12 +38,12 @@ fake 响应覆盖正常、坏 JSON、未知字段、超时、限流。默认测�
 
 ### C-03 · P0 · 证据校验、合并和降级
 
-当前进展：[证据门禁与结果合并](../c03-evidence-check.md)已实现并有离线测试；报告组装、公共降级状态及真实模型验证仍待完成。
+当前进展：[证据门禁、结果合并与报告组装](../c03-evidence-check.md)已实现，并在独立本地分支按 A-03 Draft 验证 HTTP/SQLite 联调；公共契约最终确认、真实模型验证及发布仍待完成。
 
 在结构校验后核对文件、old/new 侧、真实行范围、证据和变更关联性，去重并保留有效静态发现。
 依赖 C-02 和 B 的结果约定；交付输出校验、报告组装与故障测试。虚构位置、错证据不能直接发布。
 模型不可用或整体无效而静态分析可用时，保留静态结果并明确降级，静态发现为零也不代表完整成功。
-具体状态/validator 与 A/D 按 [Q-05](../decisions.md#q05)评审；当前 Schema 还不支持 degraded。
+具体状态/validator 与 A/D 按 [Q-05](../decisions.md#q05)评审；本地集成分支使用 A-03 Draft 的 degraded，不能将它描述成 main 已有功能。
 
 ### C-04 · P1 · 质量与对照实验
 

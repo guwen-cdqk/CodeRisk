@@ -114,16 +114,16 @@ Fake 对不匹配 SHA 抛 ANALYSIS_SHA_MISMATCH，对整体分析 failed 抛 ANA
 正常返回 is_mock=true，深拷贝上游发现和诊断，不生成新的 AI 发现，不检查证据真实性，也不执行任何 PR 内容。
 
 partial 输入保留结果并追加 MOCK_PARTIAL_ANALYSIS；summary 明确不完整。此时 completed 仅表示 Fake 调用完成，不代表真实 AI 或完整覆盖。
-正式降级状态仍待 Q-05 升级，本次不修改公共 Schema。所有 Mock 结果仅供联调，不得当成真实审查结论发布。
+在本地 A-03 集成分支，协调器会将 partial 分析对应的报告标记为 degraded；Q-05 仍待共同确认。所有 Mock 结果仅供联调，不得当成真实审查结论发布。
 真实调用的 generated_at 使用当前时间；JSON 中 report 的时间固定供展示，不能假定完整 JSON 每次字节相同。
 
-HTTP 仍使用原 MockReadStore；本次没有接通 POST /reviews、分析器、模型、数据库或 GitHub 评论。由 A 后续装配注入。
+默认 HTTP 仍使用 MockReadStore；关闭 Mock 的 A-03 Draft 能装配正式协调器/SQLite，未配置 analyzer 时不受理新任务。真实模型及 GitHub 评论没有自动接通。
 
 ## 6. C-02：模型草稿是 C 的内部接口
 
 `build_model_input(pr, analysis) -> ModelInput` 整理有限输入；`await ModelProvider.generate(input) -> ModelReply` 返回未经证据校验的 ReviewDraft 和可用的 token 用量。
 具体字段、错误和使用限制见 [C-02 说明](c02-model-adapter.md)。它不替代公共 AIReviewer，也不返回 ReviewReport。
-本次没有修改公共 Schema、HTTP 响应或 Q-05 草案；A/B/D 继续依赖原公共接口。
+C 模块沿用本地集成的 A-03 Draft 公共契约，没有自行新增 Schema 字段；main 与草案的边界见 Q-05。
 
 ## 7. C-03：后置证据门禁
 
@@ -131,3 +131,10 @@ HTTP 仍使用原 MockReadStore；本次没有接通 POST /reviews、分析器�
 核对引用和变更关联，保留有效静态发现并去重。模型失败传 draft=None 和安全 ErrorDetail。
 返回 findings、diagnostics、incomplete；不返回公共 ReviewReport、不决定任务状态。
 边界与例外见 [C-03 说明](c03-evidence-check.md)，不能把 incomplete=true 直接标记 completed。
+
+## 8. C-03：正式 AIReviewer
+
+`app.reviewers.ai_reviewer.AIReviewer` 实现公共 `review(task_id, pr, analysis) -> ReviewReport`，
+消费上述 provider 和门禁，填写固定双 SHA 与 completed/degraded。预检失败按 Fake 相同契约抛 ModuleError。
+取消向上抛出；A 负责整体 failed、任务认领、保存、查询和发布。构造及离线验证见 [C-03 说明](c03-evidence-check.md)。
+当前实现只在本地基于 A-03 Draft 集成；真实调用与主分支发布尚未完成。

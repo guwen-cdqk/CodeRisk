@@ -7,7 +7,44 @@
 [evidence.py](../backend/app/reviewers/evidence.py) 提供 `check_review(pr, analysis, draft)`，
 把 C-02 的模型草稿与静态发现核对后合并，返回 C 内部的 CheckedReview。
 它包含 findings、diagnostics 和 incomplete，不是 ReviewReport，不决定 HTTP/任务状态，不保存或发布结果。
-真实模型和 HTTP 流程尚未装配；C-03 的报告组装与公共降级状态仍未完成。
+本地 `feat/C-03-reviewer-integration` 分支已合入 A-03 Draft，新增
+[AIReviewer](../backend/app/reviewers/ai_reviewer.py) 组装正式报告，见下节。
+这不表示 A-03 已合并到 main；公共 Q-05 仍需受影响方确认。默认应用仍使用 FakeReviewer，尚未启用真实模型。
+
+## 正式 Reviewer 与 A 的调用
+
+`AIReviewer(provider, settings).review(task_id, pr, analysis)` 实现公共端口，依次执行输入整理、模型调用、结构复验、证据门禁及报告组装。
+使用传入快照填写 task_id/base_sha/head_sha；不抓取 PR、不创建任务、不写数据库、不发布评论。
+
+- 完整分析且候选意见通过校验：completed；空发现不等于安全。
+- 分析 partial、输入受限、模型不可用/超时/输出非法、丢弃无效发现：degraded，保留核实后的静态发现和诊断。
+- SHA 不一致或整体分析失败：调用模型前抛安全 ModuleError，和 FakeReviewer 一致；A 对整体分析失败生成 failed 报告。
+- 取消信号向上传播，不生成伪完成报告；不自动重试，避免重复计费。
+
+不直接发布模型 summary；报告摘要由系统生成并说明候选性质。模型错误只保留已知安全错误码和通用说明。
+返回 is_mock=false 表示使用正式 Reviewer，而非 C-01 Fake；离线测试注入的假模型只用于测试，不得将这些报告发布。
+模型 ID、提示词版本、token 用量仍保留在 provider 内部回复中，本阶段不擅自扩展公共报告元数据。
+
+独立异步调用方式（模型调用是否允许由 provider 配置控制，默认关闭）：
+
+```python
+import httpx
+from app.reviewers.ai_reviewer import AIReviewer
+from app.reviewers.deepseek import DeepSeekProvider
+from app.reviewers.provider import ReviewerSettings
+
+async def review_once(task_id, pr, analysis):
+    settings = ReviewerSettings()
+    async with httpx.AsyncClient() as client:
+        engine = AIReviewer(DeepSeekProvider(client, settings), settings)
+        return await engine.review(task_id, pr, analysis)
+```
+
+A 的正式装配用 `create_app(..., reviewer=engine)`，但须让 HTTP client 在应用运行期间有效并在生命周期退出时关闭。
+本次不修改 A 的 main.py 或自动替换默认 Fake。真实调用还需确认凭证、费用和发送范围。
+
+[test_ai_reviewer.py](../backend/tests/test_ai_reviewer.py) 包含独立调用和 A-03 的 HTTP→协调器→C→SQLite→查询联调：
+验证正常、部分分析、模型失败、无效证据、整体分析失败，以及重启后仍能读取报告。上游和模型均为合成 stub，不代表真实 B-03/LLM 闭环。
 
 ## 检查什么
 
@@ -45,7 +82,7 @@ B 不依赖 C，A 仍通过公共 AIReviewer 接口装配，不需要了解此�
 完整快照字段、degraded 与报告原子保存继续由 [Q-05](decisions.md#q05)共同评审，未在本次擅自修改。
 
 ```powershell
-.\.venv\Scripts\python -m pytest backend/tests/test_evidence.py backend/tests/test_model_provider.py backend/tests/test_reviewer.py
+.\.venv\Scripts\python -m pytest backend/tests/test_ai_reviewer.py backend/tests/test_evidence.py backend/tests/test_model_provider.py backend/tests/test_reviewer.py
 ```
 
 [专项测试](../backend/tests/test_evidence.py) 使用共同样例和 B-02 实际函数上下文，覆盖虚构文件/行号、错侧、错证据、
