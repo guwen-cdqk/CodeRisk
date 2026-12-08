@@ -17,10 +17,18 @@ from app.schemas.models import (
     ReviewTask,
     TaskStatus,
 )
-from app.services.contracts import AIReviewer, CodeAnalyzer, PullRequestSource, ReviewRepository
+from app.services.contracts import (
+    AIReviewer,
+    CodeAnalyzer,
+    PullRequestSource,
+    ReportPublisher,
+    ReviewRepository,
+)
 from app.services.webhook_events import WebhookSnapshot
 
 logger = logging.getLogger(__name__)
+PUBLICATION_LOCK_WAIT = 50.0
+PUBLICATION_SKIPPED = frozenset({"STALE_SNAPSHOT", "PR_NOT_PUBLISHABLE"})
 
 
 def _error_detail(error: Exception, code: str, message: str) -> ErrorDetail:
@@ -39,6 +47,7 @@ class ReviewCoordinator:
         *,
         reviewer_is_mock: bool = False,
         reviewer_timeout: float = 60,
+        publisher: ReportPublisher | None = None,
     ) -> None:
         self.gateway = gateway
         self.analyzer = analyzer
@@ -46,6 +55,7 @@ class ReviewCoordinator:
         self.repository = repository
         self.reviewer_is_mock = reviewer_is_mock
         self.reviewer_timeout = reviewer_timeout
+        self.publisher = publisher
         self._running = asyncio.Semaphore(1)
         self._scheduled: set[asyncio.Task[None]] = set()
 
@@ -126,6 +136,45 @@ class ReviewCoordinator:
             report = await self._review(task, pr, analyzer)
             await self.repository.finish(report)
 
+        if self.publisher is not None and not report.is_mock and report.status != "failed":
+            await self._publish(self.publisher, pr, report)
+
+    async def _publish(
+        self, publisher: ReportPublisher, pr: PullRequestData, report: ReviewReport
+    ) -> None:
+        task_id = report.task_id
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + PUBLICATION_LOCK_WAIT
+        while True:
+            claim = await self.repository.claim_publication(
+                task_id, fail_if_busy=loop.time() >= deadline
+            )
+            if claim != "busy":
+                break
+            await asyncio.sleep(0.1)
+        if claim != "claimed":
+            return
+
+        try:
+            comment_url = await publisher.publish_report(
+                pr, report, reserve_write=self.repository.reserve_comment_write
+            )
+        except ModuleError as error:
+            await self.repository.finish_publication(
+                task_id,
+                "not_requested" if error.code in PUBLICATION_SKIPPED else "failed",
+                error_code=error.code,
+                clear_intent=error.code != "PUBLICATION_UNCONFIRMED",
+            )
+        except Exception:
+            await self.repository.finish_publication(
+                task_id, "failed", error_code="PUBLICATION_UNEXPECTED_ERROR"
+            )
+        else:
+            await self.repository.finish_publication(
+                task_id, "published", comment_url=comment_url, clear_intent=True
+            )
+
     async def _review(
         self, task: ReviewTask, pr: PullRequestData, analyzer: CodeAnalyzer
     ) -> ReviewReport:
@@ -149,7 +198,9 @@ class ReviewCoordinator:
 
         try:
             async with asyncio.timeout(self.reviewer_timeout) as deadline:
-                result = await self.reviewer.review(task.id, pr, analysis.model_copy(deep=True))
+                result = await self.reviewer.review(
+                    task.id, pr.model_copy(deep=True), analysis.model_copy(deep=True)
+                )
             if deadline.expired():
                 raise TimeoutError
         except TimeoutError:

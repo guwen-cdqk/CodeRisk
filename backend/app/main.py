@@ -69,6 +69,12 @@ def create_app(
                 review_engine,
                 repository,
                 reviewer_is_mock=isinstance(review_engine, FakeReviewer),
+                publisher=(
+                    snapshot_gateway
+                    if settings.github_publish_enabled
+                    and isinstance(snapshot_gateway, GitHubGateway)
+                    else None
+                ),
             )
             app.state.coordinator = coordinator
             if webhook_submitter is None:
