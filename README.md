@@ -26,6 +26,7 @@
 | [C-02 适配器说明](docs/c02-model-adapter.md) | 输入范围、配置、离线测试及未校验草稿的使用限制 |
 | [C-03 证据门禁](docs/c03-evidence-check.md) | 引用核对、静态优先合并和不完整结果的边界 |
 | [正式模型启动](docs/live-model-setup.md) | 选择 DeepSeek/Qwen、配置凭证及已验证范围 |
+| [C-04 质量基线](docs/c04-evaluation.md) | 21 条初始样例、静态基线、模型输入导出和离线响应回放 |
 | [D：前端与测试部署](docs/roles/d-frontend-testing.md) | 页面、API、集成/E2E、CI 和部署 |
 
 每条规则只在所属文档维护，角色文档引用公共约定。需求中的“作者/审查者/维护者”是使用角色，A/B/C/D 是开发分工。

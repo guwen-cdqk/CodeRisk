@@ -182,6 +182,12 @@ def check_review(
         candidates.extend(Finding(**item.model_dump(), source="ai") for item in draft.findings)
     kept: list[Finding] = []
     seen = set()
+    rule_categories = {
+        "PY-EVAL-001": "unsafe_dynamic_execution",
+        "PY-EXEC-001": "unsafe_dynamic_execution",
+        "PY-DEFAULT-001": "mutable_default_argument",
+        "PY-EXCEPT-001": "bare_except",
+    }
     for index, finding in enumerate(candidates):
         upstream = index < len(analysis.findings)
         if (upstream and finding.source != "static") or not valid(finding):
@@ -199,7 +205,33 @@ def check_review(
             loc.end_line,
             _lf(finding.evidence).strip(),
         )
-        if identity not in seen:
-            seen.add(identity)
-            kept.append(finding.model_copy(deep=True))
+        if identity in seen:
+            continue
+        if finding.source == "ai":
+            # A model often quotes a whole function for an existing rule hit.
+            # Only fold a known rule category with ONE verified contained anchor.
+            # Ambiguous multiple anchors and other categories remain independent.
+            anchors = [
+                item
+                for item in kept
+                if item.source == "static"
+                and rule_categories.get(item.rule_id) == item.category == finding.category
+                and (item.location.path, item.location.side) == (loc.path, loc.side)
+                and loc.start_line
+                <= item.location.start_line
+                <= item.location.end_line
+                <= loc.end_line
+                and _lf(item.evidence).strip() in _lf(finding.evidence).strip()
+            ]
+            if len(anchors) == 1:
+                notice = Diagnostic(
+                    code="DUPLICATE_FINDING_MERGED",
+                    message="AI candidate grouped with one static rule anchor; static kept",
+                    path=loc.path,
+                )
+                if notice not in diagnostics:
+                    diagnostics.append(notice)
+                continue
+        seen.add(identity)
+        kept.append(finding.model_copy(deep=True))
     return CheckedReview(tuple(kept), tuple(diagnostics), incomplete)
