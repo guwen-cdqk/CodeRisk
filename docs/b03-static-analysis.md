@@ -1,8 +1,7 @@
 # B-03 静态规则与统一分析输出
 
 `PythonCodeAnalyzer.analyze(PullRequestData)` 实现同步 `CodeAnalyzer` 端口，返回现有的
-`AnalysisResult`。A-03 可通过 `create_app(settings, analyzer=PythonCodeAnalyzer())` 注入
-实例。调用方负责提供同一快照的 Diff 和全文。分析只解析文本。
+`AnalysisResult`。A-03 在 SQLite 模式默认装配该分析器，也支持通过 `create_app(settings, analyzer=...)` 注入替代实现。调用方负责提供同一快照的 Diff 和全文。分析只解析文本。
 
 ```python
 from app.analyzers.analyzer import PythonCodeAnalyzer

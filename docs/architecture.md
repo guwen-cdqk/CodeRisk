@@ -30,7 +30,7 @@ flowchart TD
 
 [A-03](a03-review-tasks.md) 在关闭 Mock 时装配 A-01 快照适配器、A-02 Webhook、协调器和 SQLite 查询。
 B-01 已提供文件级 Diff 解析，B-02 已提供独立 [AST 函数定位与上下文](b02-python-ast.md)。
-B-03 统一 analyzer 和真实 LLM 仍待接入。提交依赖未配置时返回 503，已有持久化任务仍可查询。
+SQLite 模式默认使用 B-03 的 `PythonCodeAnalyzer` 和 C-01 Fake Reviewer。提交依赖未配置时返回 503，已有持久化任务仍可查询。
 Docker 配置尚未完成启动实测，完整业务和浏览器 E2E 仍待实现。现有测试不代表这些业务已验证。
 
 ## 3. 当前文件分别做什么

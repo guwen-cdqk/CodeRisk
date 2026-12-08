@@ -64,8 +64,9 @@ def file_info(status="modified", path="src/demo.py", **overrides):
 
 
 class FakeGitHub:
-    def __init__(self, files=None):
+    def __init__(self, files=None, *, sources=None):
         self.files = [file_info()] if files is None else files
+        self.sources = {BASE: OLD, HEAD: NEW} if sources is None else sources
         self.pinned = copy.deepcopy(self.files)
         self.metadata = {
             "number": 1,
@@ -107,9 +108,7 @@ class FakeGitHub:
             assert request.url.params["ref"] in (BASE, HEAD)
             if self.source_response is not None:
                 return self.source_response
-            return httpx.Response(
-                200, json=content(OLD if request.url.params["ref"] == BASE else NEW)
-            )
+            return httpx.Response(200, json=content(self.sources[request.url.params["ref"]]))
         raise AssertionError(f"Unexpected request: {request.url}")
 
 

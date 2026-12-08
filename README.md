@@ -2,7 +2,7 @@
 
 基于 Python 代码变更分析的 AI Pull Request 风险审查系统。
 
-**A-03 提供 SQLite 任务受理、报告查询和 A-02 Webhook 装配。默认保留 Mock 开发模式。真实统一分析器和模型接入仍待 B/C 联调。**
+**A-03 提供 SQLite 任务受理和报告查询，关闭 Mock 后默认使用 B-03 分析器。当前 Reviewer 为 C-01 Fake。**
 
 <a id="documentation"></a>
 
@@ -20,7 +20,7 @@
 | [决策记录](docs/decisions.md) | 已确定方向、待讨论的接口/预算/部署方案 |
 | [A：后端与 GitHub](docs/roles/a-backend-github.md) | PR 获取、Webhook、任务协调、存储与评论 |
 | [A-01 适配器说明](docs/a01-github-fetch.md) | 配置、快照校验、错误策略与支持范围 |
-| [A-03 任务说明](docs/a03-review-tasks.md) | SQLite、任务执行、配置和联调边界 |
+| [A-03 任务说明](docs/a03-review-tasks.md) | SQLite、任务执行、配置和本地 P0 演示 |
 | [B：代码分析](docs/roles/b-code-analysis.md) | Diff、AST、函数定位、静态规则 |
 | [C：AI 审查](docs/roles/c-ai-review.md) | 模型适配、证据校验、质量与架构协调 |
 | [D：前端与测试部署](docs/roles/d-frontend-testing.md) | 页面、API、集成/E2E、CI 和部署 |
