@@ -1,6 +1,6 @@
 # C：AI 审查与架构协调
 
-更新：2026-10-29。
+更新：2026-12-05。
 [文档导航](../../README.md#documentation) · [架构](../architecture.md) · [公共接口](../interfaces.md) · [协作流程](../development.md)
 
 ## 1. 我负责什么
@@ -16,7 +16,8 @@
 公共字段由 C 协调但不独自决定；消费方和实现者共同 Review。
 
 C-01 分支已经提供 [FakeReviewer](../../backend/app/reviewers/fake.py)、[共同 JSON 样例](../../backend/tests/fixtures/review_example.json)和 [11 个新增用例](../../backend/tests/test_reviewer.py)。
-调用方法与限制见 [接口文档示例](../interfaces.md#fake-reviewer)。尚未接入真实 provider 或 HTTP 协调流程，其他任务继续按下面安排推进。
+调用方法与限制见 [接口文档示例](../interfaces.md#fake-reviewer)。
+C-02 已有[输入整理与可选模型适配器](../c02-model-adapter.md)，默认关闭，离线测试不收费；本地 C-03 已与 A-03 联调，并于 2026-12-08 完成 4 条合成样例的真实 DeepSeek 验证，尚无正式质量评估。
 
 ## 3. 当前阶段任务
 
@@ -28,6 +29,8 @@ C-01 分支已经提供 [FakeReviewer](../../backend/app/reviewers/fake.py)、[�
 
 ### C-02 · P0 · 模型适配与受控输入
 
+当前进展：输入、DeepSeek/Qwen 双适配器和异常测试已实现，模型凭证隔离；真实质量/费用对照与数据范围确认仍待完成。实现边界见上面的 C-02 说明。
+
 选择一个 provider，整理相关函数/变更/证据，使用环境凭证、有限超时/重试、上下文和费用预算。
 依赖 C-01；交付 provider、提示词版本及安全配置示例。局部逻辑和异常处理也在目标内，不只是复述规则。
 fake 响应覆盖正常、坏 JSON、未知字段、超时、限流。默认测试不调用模型、不记录完整私有输入。
@@ -35,10 +38,12 @@ fake 响应覆盖正常、坏 JSON、未知字段、超时、限流。默认测�
 
 ### C-03 · P0 · 证据校验、合并和降级
 
+当前进展：[证据门禁、结果合并与报告组装](../c03-evidence-check.md)已实现，公共契约已确认，独立本地分支已完成 HTTP/SQLite 及真实 DeepSeek 样例验证；真实 GitHub 闭环和质量对比仍待完成。
+
 在结构校验后核对文件、old/new 侧、真实行范围、证据和变更关联性，去重并保留有效静态发现。
 依赖 C-02 和 B 的结果约定；交付输出校验、报告组装与故障测试。虚构位置、错证据不能直接发布。
 模型不可用或整体无效而静态分析可用时，保留静态结果并明确降级，静态发现为零也不代表完整成功。
-具体状态/validator 与 A/D 按 [Q-05](../decisions.md#q05)评审；当前 Schema 还不支持 degraded。
+具体状态/validator 遵循已确认的 [Q-05](../decisions.md#q05)。main 已有 A-03 的 degraded 状态；本分支提供正式 C Reviewer，真实模型须按启动文档显式启用。
 
 ### C-04 · P1 · 质量与对照实验
 

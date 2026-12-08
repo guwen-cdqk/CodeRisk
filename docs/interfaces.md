@@ -117,4 +117,24 @@ partial 输入保留结果并追加 MOCK_PARTIAL_ANALYSIS；summary 明确不完
 通过 A-03 协调器调用时，partial 分析会将最终报告与任务标为 degraded；独立调用 Fake 的 completed 只表示模拟调用结束。所有 Mock 结果仅供联调，不得当成真实审查结论发布。
 真实调用的 generated_at 使用当前时间；JSON 中 report 的时间固定供展示，不能假定完整 JSON 每次字节相同。
 
-默认 HTTP 使用 MockReadStore。关闭 Mock 后，A-03 使用 SQLite 和 B-03 分析器；配置 GitHub 快照来源后，POST /reviews 可持久化受理任务。默认 Reviewer 为 C-01 Fake。正式 Reviewer 与本地复现方式见 [A-03 任务说明](a03-review-tasks.md)。
+默认 HTTP 使用 MockReadStore。关闭 Mock 后，A-03 默认使用 SQLite 与 B-03 分析器；配置快照来源后，POST /reviews 可持久化受理任务。默认 Reviewer 仍为 Fake，正式模型入口见下文，GitHub 评论发布尚未完成。
+
+## 6. C-02：模型草稿是 C 的内部接口
+
+`build_model_input(pr, analysis) -> ModelInput` 整理有限输入；`await ModelProvider.generate(input) -> ModelReply` 返回未经证据校验的 ReviewDraft 和可用的 token 用量。
+具体字段、错误和使用限制见 [C-02 说明](c02-model-adapter.md)。它不替代公共 AIReviewer，也不返回 ReviewReport。
+C 模块沿用已合并 A-03 的公共契约，没有自行新增 Schema 字段；确认记录见 Q-05。
+
+## 7. C-03：后置证据门禁
+
+`check_review(pr, analysis, draft, model_error=None) -> CheckedReview` 是 C 内部接口，消费 C-02 草稿，
+核对引用和变更关联，保留有效静态发现并去重。模型失败传 draft=None 和安全 ErrorDetail。
+返回 findings、diagnostics、incomplete；不返回公共 ReviewReport、不决定任务状态。
+边界与例外见 [C-03 说明](c03-evidence-check.md)，不能把 incomplete=true 直接标记 completed。
+
+## 8. C-03：正式 AIReviewer
+
+`app.reviewers.ai_reviewer.AIReviewer` 实现公共 `review(task_id, pr, analysis) -> ReviewReport`，
+消费上述 provider 和门禁，填写固定双 SHA 与 completed/degraded。预检失败按 Fake 相同契约抛 ModuleError。
+取消向上抛出；A 负责整体 failed、任务认领、保存、查询和发布。构造及离线验证见 [C-03 说明](c03-evidence-check.md)。
+本分支 C 实现已基于已合并 A-03 集成，使用[显式模型工厂入口](live-model-setup.md)完成 4 条合成样例的真实 DeepSeek 调用；真实 GitHub 闭环与质量评估尚未完成。

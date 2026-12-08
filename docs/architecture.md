@@ -1,6 +1,6 @@
 # 架构概览
 
-更新：2026-11-15。先读 [项目需求](requirements.md)，再按本文找到自己的开发位置。
+更新：2026-12-08。先读 [项目需求](requirements.md)，再按本文找到自己的开发位置。
 
 ## 1. 系统由什么组成
 
@@ -30,8 +30,8 @@ flowchart TD
 
 [A-03](a03-review-tasks.md) 在关闭 Mock 时装配 A-01 快照适配器、A-02 Webhook、协调器和 SQLite 查询。
 B-01 已提供文件级 Diff 解析，B-02 已提供独立 [AST 函数定位与上下文](b02-python-ast.md)。
-SQLite 模式默认使用 B-03 的 `PythonCodeAnalyzer` 和 C-01 Fake Reviewer。提交依赖未配置时返回 503，已有持久化任务仍可查询。
-Docker 配置尚未完成启动实测，完整业务和浏览器 E2E 仍待实现。现有测试不代表这些业务已验证。
+SQLite 模式默认使用 B-03 统一分析器与 C-01 Fake Reviewer。本分支通过[正式模型入口](live-model-setup.md)装配 B/C，并完成合成快照下的真实 DeepSeek 验证；真实 GitHub 闭环仍待验收。提交依赖未配置时返回 503，已有持久化任务仍可查询。
+Docker 配置尚未完成启动实测，已提供离线 GitHub/FakeReviewer 的本地浏览器 E2E；真实 GitHub 与真实模型的完整流程仍待验收。
 
 ## 3. 当前文件分别做什么
 
@@ -45,9 +45,11 @@ Docker 配置尚未完成启动实测，完整业务和浏览器 E2E 仍待实�
 | `backend/app/core/errors.py` | 可安全向调用方展示的公共模块异常 | C 协调，全员使用 |
 | `backend/app/schemas/models.py` | 模块之间交换的数据结构及校验 | C 协调，消费方共同 Review |
 | `backend/app/services/contracts.py` | 模块方法和输入输出的 Protocol 约定 | C 协调，各实现者维护 |
-| `backend/app/analyzers/diff.py`、`python_ast.py` | B-01 两侧变更行、B-02 AST 定位与有限上下文；尚未装配 HTTP | B |
+| `backend/app/analyzers/diff.py`、`python_ast.py` | B-01 两侧变更行、B-02 AST 定位与有限上下文；由 B-03 统一分析器调用 | B |
 | `backend/app/services/mock_store.py` | 固定示例，只供联调，不是持久化适配器 | A/D |
 | `backend/app/reviewers/fake.py` | 无网络的 AIReviewer 替代实现，保留上游发现，不生成真实 AI 意见 | C |
+| `backend/app/reviewers/provider.py`、`prompts.py`、`deepseek.py`、`qwen.py`、`chat_http.py` | C 内部模型端口、有限输入与双厂商适配器 | C |
+| `backend/app/reviewers/ai_reviewer.py`、`evidence.py` | 报告组装、证据校验与降级；未默认启用 | C |
 | `backend/tests/fixtures/review_example.json` | 合成 PR、人工标注分析、Mock 任务与报告，共同联调数据 | C 协调，A/B/D 复用 |
 | `backend/tests/` | 各模块及接口测试 | 作者写自己模块测试，D 补集成 |
 | `frontend/src/main.tsx`、`style.css` | 当前页面、简单导航和样式 | D |

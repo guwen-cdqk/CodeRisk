@@ -34,7 +34,7 @@ npm run test:browser -- e2e/p0-review.spec.ts
 
 ## 接入正式 Reviewer
 
-由 C 提供 Q-05 兼容的 `AIReviewer`，从服务端启动装配传入 `reviewer=...`。C 需要明确 provider、API 地址、模型名、凭证、允许发送的源码范围以及超时与用量预算，并管理模型客户端的生命周期。`.env.example` 中的 `LLM_API_KEY`、`LLM_BASE_URL` 和 `LLM_MODEL` 仍是预留配置。正式报告需保留任务 ID、base/head 与有效静态发现，模型失败时保留诊断与降级结果。
+C 已提供 Q-05 兼容的 `AIReviewer` 和[正式模型入口](live-model-setup.md)。使用 `CODERISK_AI_PROVIDER` 选择模型，DeepSeek 读取 `CODERISK_LLM_*`，Qwen 读取独立的 `CODERISK_QWEN_*`；API 地址由适配器固定。main.py 通过 `reviewer_factory` 创建独立模型客户端，并随应用生命周期关闭。也可注入 `reviewer=...`，此时客户端由调用方管理。正式报告保留任务 ID、base/head 与有效静态发现，模型失败时保留诊断与降级结果。
 
 ## 写入和执行
 
@@ -50,4 +50,4 @@ npm run test:browser -- e2e/p0-review.spec.ts
 
 任务表及快照格式在本阶段首次引入，已有 A-02 投递库无需迁移。早期注入 Fake Coordinator 形成的投递记录仍指向当时的模拟任务，因此正式联调应使用与正式任务库配对的投递文件。快照含原始源码，报告可能包含证据片段。数据库文件同样需要受控访问。Q-04 尚无已冻结的自动清理期限，本阶段不自动清理。
 
-P0 分支包含离线 HTTP 和浏览器复现入口。正式 C Reviewer 仍待合入与装配，授权 GitHub 仓库、真实模型调用和 Docker 部署仍待验收。
+已提供离线 HTTP 和浏览器复现入口，并通过显式模型入口完成 4 条合成样例的真实 DeepSeek 验证。授权 GitHub 仓库的完整审查、真实 Qwen 与 Docker 部署仍待验收。

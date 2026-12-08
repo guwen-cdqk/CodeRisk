@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from uuid import uuid4
 
@@ -32,7 +33,10 @@ def create_app(
     gateway: PullRequestSource | None = None,
     analyzer: CodeAnalyzer | None = None,
     reviewer: AIReviewer | None = None,
+    reviewer_factory: Callable[[httpx.AsyncClient], AIReviewer] | None = None,
 ) -> FastAPI:
+    if reviewer is not None and reviewer_factory is not None:
+        raise ValueError("Pass either reviewer or reviewer_factory")
     settings = settings or Settings()
     configure_logging(settings.log_level)
     repository = None if settings.mock_enabled else SQLiteReviewRepository(settings.review_db)
@@ -56,6 +60,9 @@ def create_app(
                 )
             code_analyzer = analyzer if analyzer is not None else PythonCodeAnalyzer()
             review_engine = reviewer if reviewer is not None else FakeReviewer()
+            if reviewer_factory is not None:
+                model_client = await resources.enter_async_context(httpx.AsyncClient())
+                review_engine = reviewer_factory(model_client)
             coordinator = ReviewCoordinator(
                 snapshot_gateway,
                 code_analyzer,
