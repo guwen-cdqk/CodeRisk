@@ -1,4 +1,4 @@
-"""GitHub 快照读取和总体评论发布。"""
+"""Read-only GitHub adapter. Downloaded text is data and is never executed."""
 
 import asyncio
 import base64
@@ -7,7 +7,6 @@ import hashlib
 import json
 import math
 import re
-from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from urllib.parse import quote
@@ -16,8 +15,7 @@ import httpx
 from pydantic import ValidationError
 
 from app.core.errors import ModuleError
-from app.schemas.models import ChangedFile, PullRequestData, ReviewReport, Severity, SourceLocation
-from app.services.contracts import ReserveCommentWrite
+from app.schemas.models import ChangedFile, PullRequestData, SourceLocation
 
 API_ROOT = "https://api.github.com"
 REPOSITORY = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", re.ASCII)
@@ -100,23 +98,19 @@ def _http_error(status: int, headers: httpx.Headers, body: bytes) -> ModuleError
     return ModuleError("GITHUB_HTTP_ERROR", "GitHub request failed", retryable=status >= 500)
 
 
-async def _github_json(
+async def _get_json(
     client: httpx.AsyncClient,
     path: str,
     *,
     params: dict | None = None,
-    method: str = "GET",
-    comment: str | None = None,
-    expected: int = 200,
     limits: GitHubLimits = DEFAULT_LIMITS,
 ) -> dict | list:
     """Bound decoded HTTP bytes, disable redirects, and expose only safe errors."""
     try:
         async with client.stream(
-            method,
+            "GET",
             f"{API_ROOT}{path}",
             params=params,
-            json={"body": comment} if comment is not None else None,
             headers={"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"},
             timeout=limits.request_timeout,
             follow_redirects=False,
@@ -126,9 +120,7 @@ async def _github_json(
                 body.extend(chunk)
                 if len(body) > limits.max_response_bytes:
                     raise ModuleError("GITHUB_RESPONSE_TOO_LARGE", "GitHub response exceeds limit")
-            if response.status_code != expected:
-                if method != "GET" and response.status_code in (400, 405, 410, 422):
-                    raise ModuleError("GITHUB_WRITE_REJECTED", "GitHub rejected the comment write")
+            if response.status_code != 200:
                 raise _http_error(response.status_code, response.headers, bytes(body))
             try:
                 data = json.loads(body)
@@ -137,18 +129,6 @@ async def _github_json(
             if not isinstance(data, (dict, list)):
                 raise _invalid()
             return data
-    except (httpx.ConnectTimeout, httpx.ConnectError, httpx.PoolTimeout) as error:
-        if method != "GET":
-            raise ModuleError(
-                "GITHUB_WRITE_NOT_SENT", "Could not send the comment write", retryable=True
-            ) from None
-        if isinstance(error, httpx.TimeoutException):
-            raise ModuleError(
-                "GITHUB_TIMEOUT", "GitHub request timed out", status_code=504, retryable=True
-            ) from None
-        raise ModuleError(
-            "GITHUB_CONNECTION_ERROR", "Cannot connect to GitHub", retryable=True
-        ) from None
     except httpx.TimeoutException:
         raise ModuleError(
             "GITHUB_TIMEOUT", "GitHub request timed out", status_code=504, retryable=True
@@ -223,7 +203,7 @@ async def fetch_changed_files(
     all_files: list[dict] = []
     seen: set[str] = set()
     for page in range(1, 31):
-        files = await _github_json(
+        files = await _get_json(
             client,
             f"/repos/{repository}/pulls/{number}/files",
             params={"per_page": 100, "page": page},
@@ -261,7 +241,7 @@ async def fetch_file_content(
     SourceLocation.relative_posix_path(path)
     if not SHA.fullmatch(commit_sha):
         raise ValueError("Expected a fixed commit SHA")
-    data = await _github_json(
+    data = await _get_json(
         client,
         f"/repos/{repository}/contents/{quote(path, safe='/')}",
         params={"ref": commit_sha},
@@ -398,92 +378,12 @@ def _file_index(files: list[dict]) -> dict[str, dict]:
     return result
 
 
-SUMMARY_MARKER = "<!-- coderisk:summary:v1 -->"
-PUBLICATION_TIMEOUT = 45.0
-COMMENT_PAGE_LIMIT = 10
-DEFINITE_WRITE_ERRORS = frozenset(
-    {
-        "GITHUB_WRITE_NOT_SENT",
-        "GITHUB_WRITE_REJECTED",
-        "GITHUB_FORBIDDEN",
-        "GITHUB_NOT_FOUND",
-        "GITHUB_RATE_LIMITED",
-    }
-)
-SEVERITIES = (Severity.CRITICAL, Severity.HIGH, Severity.MEDIUM, Severity.LOW)
-
-
-@dataclass(frozen=True)
-class _SummaryComment:
-    id: int
-    body: str
-
-
-def _positive_id(value: object) -> int:
-    if type(value) is not int or value <= 0:
-        raise _invalid()
-    return value
-
-
-def _owned_summary(data: object, owner_id: int) -> _SummaryComment | None:
-    if not isinstance(data, dict) or not isinstance(data.get("body"), str) or "user" not in data:
-        raise _invalid()
-    user = data["user"]
-    if user is None:
-        return None
-    if not isinstance(user, dict):
-        raise _invalid()
-    body = data["body"]
-    first_line = body.partition("\n")[0].removesuffix("\r")
-    if _positive_id(user.get("id")) != owner_id or first_line != SUMMARY_MARKER:
-        return None
-    return _SummaryComment(_positive_id(data.get("id")), body)
-
-
-def _digest(body: str) -> str:
-    return hashlib.sha256(body.encode("utf-8")).hexdigest()
-
-
-def format_review_comment(report: ReviewReport) -> str:
-    """生成总体评论，避免转发模型文本或源码。"""
-    status = "审查不完整（degraded）" if report.status == "degraded" else "审查完成"
-    counts = Counter(finding.severity for finding in report.findings)
-    lines = [
-        SUMMARY_MARKER,
-        "## CodeRisk 审查汇总",
-        "",
-        f"**{status}**",
-        "",
-        f"- 任务：`{report.task_id}`",
-        f"- Base：`{report.base_sha}`",
-        f"- Head：`{report.head_sha}`",
-        f"- 候选发现：{len(report.findings)}（"
-        + "，".join(f"{severity.value} {counts[severity]}" for severity in SEVERITIES)
-        + "）",
-        f"- 诊断：{len(report.diagnostics)}",
-    ]
-    if report.status == "degraded":
-        lines += ["", "部分分析或模型审查未完成，请结合任务报告人工核对。"]
-    if report.findings:
-        lines += ["", "### 待核对的位置"]
-        ordered = sorted(report.findings, key=lambda finding: SEVERITIES.index(finding.severity))
-        for finding in ordered[:5]:
-            location = finding.location
-            path = quote(location.path[:150], safe="/")
-            if len(location.path) > 150:
-                path += "…"
-            lines.append(
-                f"- {finding.severity.value} · {finding.source} · "
-                f"`{path}:{location.start_line}-{location.end_line}`（{location.side}）"
-            )
-        if len(ordered) > 5:
-            lines.append(f"- 其余 {len(ordered) - 5} 项见任务报告。")
-    lines += ["", "候选发现需人工核对。"]
-    return "\n".join(lines)
-
-
 class GitHubGateway:
-    """由调用方管理 HTTP 客户端，仓库允许列表仅来自服务端配置。"""
+    """A-01 fetch port; caller owns the injected AsyncClient lifecycle.
+
+    Allowlist and limits are trusted server configuration, never request data.
+    publish_report belongs to A-04 and is intentionally not implemented here.
+    """
 
     def __init__(
         self,
@@ -498,16 +398,13 @@ class GitHubGateway:
         self._client = client
         self._limits = limits
 
-    def _validate_target(self, repository: str, number: int) -> None:
+    async def fetch_pull_request(self, repository: str, number: int) -> PullRequestData:
         _validate_repository(repository)
         _validate_number(number)
         if repository.casefold() not in self._allowed:
             raise ModuleError(
                 "REPOSITORY_NOT_ALLOWED", "Repository is not allowed", status_code=403
             )
-
-    async def fetch_pull_request(self, repository: str, number: int) -> PullRequestData:
-        self._validate_target(repository, number)
         try:
             async with asyncio.timeout(self._limits.snapshot_timeout):
                 return await self._fetch(repository, number)
@@ -518,148 +415,10 @@ class GitHubGateway:
         except (KeyError, TypeError, ValueError, AttributeError):
             raise _invalid() from None
 
-    async def publish_report(
-        self, pr: PullRequestData, report: ReviewReport, *, reserve_write: ReserveCommentWrite
-    ) -> str:
-        self._validate_target(pr.repository, pr.number)
-        if (
-            report.is_mock
-            or report.status not in ("completed", "degraded")
-            or (report.base_sha, report.head_sha) != (pr.base_sha, pr.head_sha)
-        ):
-            raise ModuleError("REPORT_NOT_PUBLISHABLE", "Report is not eligible for publication")
-
-        try:
-            async with asyncio.timeout(PUBLICATION_TIMEOUT):
-                await self._check_current_pr(pr)
-                user = await _github_json(self._client, "/user", limits=self._limits)
-                if not isinstance(user, dict):
-                    raise _invalid()
-                owner_id = _positive_id(user.get("id"))
-                body = format_review_comment(report)
-                existing = await self._find_summary(pr, owner_id)
-                already_published = existing is not None and existing.body == body
-                reserved = await reserve_write(
-                    report.task_id,
-                    _digest(existing.body) if existing else None,
-                    None if already_published else _digest(body),
-                )
-                await self._check_current_pr(pr)
-                if not reserved:
-                    raise ModuleError(
-                        "PUBLICATION_UNCONFIRMED", "An earlier comment write remains unconfirmed"
-                    )
-                if existing is not None and already_published:
-                    comment_id = existing.id
-                else:
-                    comment_id = await self._write_summary(pr, owner_id, existing, body)
-                return (
-                    f"https://github.com/{pr.repository}/pull/{pr.number}#issuecomment-{comment_id}"
-                )
-        except TimeoutError:
-            raise ModuleError(
-                "PUBLICATION_UNCONFIRMED", "Comment publication could not be confirmed"
-            ) from None
-
-    async def _check_current_pr(self, expected: PullRequestData) -> None:
-        path = f"/repos/{expected.repository}/pulls/{expected.number}"
-        data = await _github_json(self._client, path, limits=self._limits)
-        current, _ = _metadata(data, expected.repository, expected.number)
-        if (current.base_sha, current.head_sha) != (expected.base_sha, expected.head_sha):
-            raise ModuleError("STALE_SNAPSHOT", "The PR snapshot has changed", status_code=409)
-        if data.get("state") not in ("open", "closed") or type(data.get("draft")) is not bool:
-            raise _invalid()
-        if data["state"] != "open" or data["draft"] or data.get("merged") is True:
-            raise ModuleError("PR_NOT_PUBLISHABLE", "The PR is closed or a draft", status_code=409)
-
-    async def _find_summary(self, pr: PullRequestData, owner_id: int) -> _SummaryComment | None:
-        path = f"/repos/{pr.repository}/issues/{pr.number}/comments"
-        summary = None
-        for page in range(1, COMMENT_PAGE_LIMIT + 1):
-            entries = await _github_json(
-                self._client, path, params={"per_page": 100, "page": page}, limits=self._limits
-            )
-            if not isinstance(entries, list) or len(entries) > 100:
-                raise _invalid()
-            for entry in entries:
-                comment = _owned_summary(entry, owner_id)
-                if comment is not None:
-                    if summary is not None:
-                        raise ModuleError(
-                            "PUBLICATION_COMMENT_CONFLICT",
-                            "Multiple CodeRisk comments require manual reconciliation",
-                            status_code=409,
-                        )
-                    summary = comment
-            if len(entries) < 100:
-                return summary
-        raise ModuleError("PUBLICATION_COMMENT_LIMIT", "Could not verify all PR comments")
-
-    async def _write_summary(
-        self, pr: PullRequestData, owner_id: int, existing: _SummaryComment | None, body: str
-    ) -> int:
-        path, method, expected = (
-            (f"/repos/{pr.repository}/issues/comments/{existing.id}", "PATCH", 200)
-            if existing
-            else (f"/repos/{pr.repository}/issues/{pr.number}/comments", "POST", 201)
-        )
-        for attempt in range(2):
-            try:
-                data = await _github_json(
-                    self._client,
-                    path,
-                    method=method,
-                    comment=body,
-                    expected=expected,
-                    limits=self._limits,
-                )
-                result = _owned_summary(data, owner_id)
-                if (
-                    result
-                    and result.body == body
-                    and (existing is None or result.id == existing.id)
-                ):
-                    return result.id
-            except ModuleError as error:
-                if error.code == "GITHUB_WRITE_NOT_SENT" and attempt == 0:
-                    try:
-                        observed = await self._find_summary(pr, owner_id)
-                        await self._check_current_pr(pr)
-                    except ModuleError as read_error:
-                        if read_error.code in ("STALE_SNAPSHOT", "PR_NOT_PUBLISHABLE"):
-                            raise
-                        raise error from None
-                    if observed and observed.body == body:
-                        return observed.id
-                    if observed != existing:
-                        raise ModuleError(
-                            "PUBLICATION_TARGET_CHANGED", "The comment changed before a safe retry"
-                        ) from None
-                    continue
-                if error.code in DEFINITE_WRITE_ERRORS:
-                    raise
-            break
-
-        # 写入可能成功时只读回核实，不盲目重发。
-        for attempt in range(2):
-            if attempt:
-                await asyncio.sleep(0.2)
-            try:
-                observed = await self._find_summary(pr, owner_id)
-            except ModuleError:
-                continue
-            if (
-                observed
-                and observed.body == body
-                and (existing is None or observed.id == existing.id)
-            ):
-                return observed.id
-        raise ModuleError("PUBLICATION_UNCONFIRMED", "Comment publication could not be confirmed")
-
     async def _fetch(self, repository: str, number: int) -> PullRequestData:
         path = f"/repos/{repository}/pulls/{number}"
         pr, count = _metadata(
-            await _github_json(self._client, path, limits=self._limits), repository, number
+            await _get_json(self._client, path, limits=self._limits), repository, number
         )
         if count > self._limits.max_files:
             raise ModuleError("GITHUB_FILE_LIMIT", "PR changed file count exceeds snapshot limit")
@@ -671,7 +430,7 @@ class GitHubGateway:
                 "GITHUB_INCOMPLETE_FILES", "PR file list is incomplete", retryable=True
             )
         # PR /files is mutable. An immutable comparison detects mixed pages and ABA changes.
-        comparison = await _github_json(
+        comparison = await _get_json(
             self._client,
             f"/repos/{repository}/compare/{pr.base_sha}...{pr.head_sha}",
             params={"per_page": 1, "page": 1},
@@ -723,7 +482,7 @@ class GitHubGateway:
                     raise ModuleError("GITHUB_SOURCE_LIMIT", "PR full-source budget exceeded")
             pr.files.append(changed)
         latest, latest_count = _metadata(
-            await _github_json(self._client, path, limits=self._limits), repository, number
+            await _get_json(self._client, path, limits=self._limits), repository, number
         )
         if (latest.base_sha, latest.head_sha, latest.base_ref, latest.head_ref, latest_count) != (
             pr.base_sha,

@@ -25,11 +25,15 @@ PublicationResult = Literal["not_requested", "published", "failed"]
 
 class ReportPublisher(Protocol):
     async def publish_report(
-        self, pr: PullRequestData, report: ReviewReport, *, reserve_write: ReserveCommentWrite
+        self,
+        pr: PullRequestData,
+        report: ReviewReport,
+        *,
+        reserve_write: ReserveCommentWrite | None = None,
     ) -> str:
         """先持久化写入意图，返回已确认的评论地址。
 
-        写入可能成功但无法确认时，抛出 PUBLICATION_UNCONFIRMED。
+        写入可能成功但无法确认时，抛出 GITHUB_PUBLICATION_UNCERTAIN。
         """
         ...
 

@@ -50,6 +50,7 @@ Docker 配置尚未完成启动实测，已提供离线 GitHub/FakeReviewer 的�
 | `backend/app/reviewers/fake.py` | 无网络的 AIReviewer 替代实现，保留上游发现，不生成真实 AI 意见 | C |
 | `backend/app/reviewers/provider.py`、`prompts.py`、`deepseek.py`、`qwen.py`、`chat_http.py` | C 内部模型端口、有限输入与双厂商适配器 | C |
 | `backend/app/reviewers/ai_reviewer.py`、`evidence.py` | 报告组装、证据校验与降级；未默认启用 | C |
+| `backend/app/integrations/github_comments.py` | 复用 A-01 获取器的总体评论发布器；不负责调度/存储 | C 本轮接手，A 负责调用 |
 | `backend/tests/fixtures/review_example.json` | 合成 PR、人工标注分析、Mock 任务与报告，共同联调数据 | C 协调，A/B/D 复用 |
 | `backend/tests/` | 各模块及接口测试 | 作者写自己模块测试，D 补集成 |
 | `frontend/src/main.tsx`、`style.css` | 当前页面、简单导航和样式 | D |

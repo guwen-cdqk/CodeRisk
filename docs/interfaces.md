@@ -40,7 +40,7 @@ A-03 经 Q-05 确认，Task、Report 必填 `base_sha`，并支持终态 `degrad
 | Protocol / 方法 | 输入 → 输出 | 实现者与边界 |
 |---|---|---|
 | PullRequestSource.fetch_pull_request | repository、number → PullRequestData | A-01，按固定 SHA 获取数据 |
-| GitHubGateway.publish_report | PR、报告、持久化写入回调 → 已确认的评论 URL | A-04，按作者与稳定标记查重，遵循 Q-09 |
+| GitHubGateway.publish_report | PR、已保存报告、可选写入回调 → 已确认的评论 URL | [PublishingGitHubGateway](github-summary-comments.md)，A-04 装配时传入持久化写入回调 |
 | CodeAnalyzer.analyze | PullRequestData → AnalysisResult | B，同步本地解析，不网络请求、不执行代码、不写库 |
 | AIReviewer.review | task_id、PR、分析结果 → ReviewReport | C，异步模型 I/O，不获取 PR/创建任务/存库/发布 |
 | ReviewCoordinator.submit | CreateReviewRequest → ReviewTask | A，取得快照、去重并安排执行 |
@@ -69,7 +69,7 @@ B 的同步分析由 A 放在线程执行；async 本身不会自动把 CPU 工�
 
 Mock 模式的 GET 保留内置示例。真实模式的 GET 查询 SQLite，提交依赖缺失时仍可读取历史。
 手动提交只接收仓库和 PR 编号，凭证、允许列表由服务端配置，GitHub API 主机由 A-01 固定。
-发布复用现有 `publication_status` 和四种取值。回执与发布错误不改变 `status` 或审查 `error`。详见 [A-04 第一阶段](a04-comment-publication.md)。
+发布复用现有 `publication_status`。回执与发布错误不改变审查 `status` 或 `error`。详见 [A-04 第一阶段](a04-comment-publication.md)。
 
 错误统一为：
 

@@ -3,6 +3,7 @@ import json
 import sqlite3
 import time
 from contextlib import closing
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import httpx
@@ -14,7 +15,10 @@ from app.analyzers.analyzer import PythonCodeAnalyzer
 from app.core.config import Settings
 from app.core.errors import ModuleError
 from app.db.sqlite import CREATE_PUBLICATIONS, SQLiteReviewRepository
-from app.integrations.github import SUMMARY_MARKER, GitHubGateway, format_review_comment
+from app.integrations.github_comments import (
+    MARKER as SUMMARY_MARKER,
+)
+from app.integrations.github_comments import PublishingGitHubGateway, render_summary
 from app.main import create_app
 from app.reviewers.fake import FakeReviewer
 from app.schemas.models import (
@@ -35,7 +39,12 @@ NEW_HEAD = "c" * 40
 
 
 def comment(comment_id, body, author=BOT_ID):
-    return {"id": comment_id, "body": body, "user": {"id": author}}
+    return {
+        "id": comment_id,
+        "body": body,
+        "user": {"id": author},
+        "html_url": f"https://github.com/{REPO}/pull/1#issuecomment-{comment_id}",
+    }
 
 
 class OfflineComments(FakeGitHub):
@@ -98,7 +107,7 @@ class OfflineReviewer:
             base_sha=pr.base_sha,
             head_sha=pr.head_sha,
             status=self.status,
-            summary="不应写入评论的模型原文",
+            summary="用于离线验证的报告摘要",
             findings=analysis.findings,
             diagnostics=[Diagnostic(code="PARTIAL", message="部分覆盖")]
             if self.status == "degraded"
@@ -144,9 +153,23 @@ def stored_publication(path, task_id):
 
 
 def coordinator(store, client, status="completed"):
-    gateway = GitHubGateway(client, allowed_repositories={REPO})
+    gateway = PublishingGitHubGateway(client, allowed_repositories={REPO})
     return ReviewCoordinator(
         gateway, PythonCodeAnalyzer(), OfflineReviewer(status), store, publisher=gateway
+    )
+
+
+def earlier_summary():
+    return render_summary(
+        snapshot(),
+        ReviewReport(
+            task_id=uuid4(),
+            base_sha=BASE,
+            head_sha=HEAD,
+            status="completed",
+            summary="旧报告",
+            generated_at=datetime(2026, 1, 1, tzinfo=UTC),
+        ),
     )
 
 
@@ -168,7 +191,7 @@ def test_app_publishes_degraded_report_after_database_commit(tmp_path, monkeypat
         assert str(task.id) in body
         assert report.base_sha in body and report.head_sha in body
         assert "**审查不完整（degraded）**" in body
-        assert "不应写入评论的模型原文" not in body
+        assert "用于离线验证的报告摘要" in body
         assert stored_publication(database, task.id)["write_digest"]
 
     upstream.before_write = during_write
@@ -206,7 +229,7 @@ def test_app_publishes_degraded_report_after_database_commit(tmp_path, monkeypat
 def test_retry_and_confirmation_never_duplicate_comments(tmp_path, mutation, failure):
     upstream = OfflineComments()
     if mutation == "edit":
-        upstream.comments.append(comment(9, f"{SUMMARY_MARKER}\n旧报告"))
+        upstream.comments.append(comment(9, earlier_summary()))
 
     async def fail_before(request, body):
         if len(upstream.writes) == 1 and failure == "connect_timeout":
@@ -278,7 +301,7 @@ def test_closed_or_draft_pr_is_skipped(tmp_path, state, draft):
             task = await queue(store, snapshot())
             await coordinator(store, client).run(task.id)
             assert (await store.get_task(task.id)).publication_status == "not_requested"
-            assert stored_publication(store.path, task.id)["error_code"] == "PR_NOT_PUBLISHABLE"
+            assert stored_publication(store.path, task.id)["error_code"] == "STALE_SNAPSHOT"
             assert upstream.writes == []
 
     asyncio.run(run())
@@ -288,9 +311,7 @@ def test_closed_or_draft_pr_is_skipped(tmp_path, state, draft):
 def test_pagination_identity_and_duplicate_markers(tmp_path, owned_count):
     upstream = OfflineComments()
     upstream.comments = [comment(i, f"{SUMMARY_MARKER}\n人工评论", i) for i in range(1, 101)]
-    upstream.comments.extend(
-        comment(105 + i, f"{SUMMARY_MARKER}\n旧报告") for i in range(owned_count)
-    )
+    upstream.comments.extend(comment(105 + i, earlier_summary()) for i in range(owned_count))
     upstream.comments.append(comment(200, f"引用文本\n{SUMMARY_MARKER}"))
     store = SQLiteReviewRepository(tmp_path / "reviews.sqlite3")
 
@@ -305,7 +326,7 @@ def test_pagination_identity_and_duplicate_markers(tmp_path, owned_count):
             assert upstream.comments[100 + owned_count]["body"] == f"引用文本\n{SUMMARY_MARKER}"
             state = stored_publication(store.path, task.id)
             if owned_count == 2:
-                assert state["error_code"] == "PUBLICATION_COMMENT_CONFLICT"
+                assert state["error_code"] == "GITHUB_COMMENT_AMBIGUOUS"
                 assert upstream.writes == []
             elif owned_count == 1:
                 assert upstream.writes == [("PATCH", f"{COMMENT_PATH}105")]
@@ -354,13 +375,17 @@ def test_concurrent_snapshots_share_persisted_claim_and_comment(tmp_path):
     asyncio.run(run())
 
 
-def test_unconfirmed_creation_blocks_future_post_until_delayed_comment_is_visible(tmp_path):
+@pytest.mark.parametrize("method", ["POST", "PATCH"])
+def test_unconfirmed_write_blocks_later_publications_until_comment_is_visible(tmp_path, method):
     upstream = OfflineComments()
+    if method == "PATCH":
+        upstream.comments.append(comment(98, earlier_summary()))
     store = SQLiteReviewRepository(tmp_path / "reviews.sqlite3")
     delayed = []
 
     async def ambiguous(request, body):
-        if request.method == "POST":
+        if not delayed:
+            assert request.method == method
             delayed.append(comment(98, body))
             raise httpx.ReadTimeout("超时", request=request)
 
@@ -371,7 +396,9 @@ def test_unconfirmed_creation_blocks_future_post_until_delayed_comment_is_visibl
             first = await queue(store, snapshot())
             await coordinator(store, client).run(first.id)
             pending = stored_publication(store.path, first.id)
-            assert pending["error_code"] == "PUBLICATION_UNCONFIRMED" and pending["write_digest"]
+            assert (
+                pending["error_code"] == "GITHUB_PUBLICATION_UNCERTAIN" and pending["write_digest"]
+            )
 
             reopened = SQLiteReviewRepository(store.path)
             upstream.metadata["head"]["sha"] = NEW_HEAD
@@ -380,13 +407,14 @@ def test_unconfirmed_creation_blocks_future_post_until_delayed_comment_is_visibl
             assert (await reopened.get_task(second.id)).publication_status == "failed"
             assert len(upstream.writes) == len(delayed) == 1
 
-            upstream.comments.extend(delayed)
+            upstream.comments[:] = delayed
             upstream.metadata["head"]["sha"] = "d" * 40
             third = await queue(reopened, snapshot("d" * 40))
             await coordinator(reopened, client).run(third.id)
             assert (await reopened.get_task(third.id)).publication_status == "published"
             assert stored_publication(store.path, first.id)["write_digest"] is None
-            assert upstream.writes == [("POST", THREAD_PATH), ("PATCH", f"{COMMENT_PATH}98")]
+            first_path = THREAD_PATH if method == "POST" else f"{COMMENT_PATH}98"
+            assert upstream.writes == [(method, first_path), ("PATCH", f"{COMMENT_PATH}98")]
 
     asyncio.run(run())
 
@@ -485,7 +513,9 @@ def test_gateway_rejects_ineligible_reports_without_http(case):
         summary="测试",
     )
     if case == "failed":
-        report = report.model_copy(update={"status": "failed"})
+        report = report.model_copy(
+            update={"status": "failed", "error": ErrorDetail(code="FAILED", message="测试失败")}
+        )
     elif case == "mock":
         report = report.model_copy(update={"is_mock": True})
     else:
@@ -497,7 +527,7 @@ def test_gateway_rejects_ineligible_reports_without_http(case):
             pytest.fail("不应认领不合格的报告")
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(upstream.respond)) as client:
-            gateway = GitHubGateway(client, allowed_repositories={REPO})
+            gateway = PublishingGitHubGateway(client, allowed_repositories={REPO})
             with pytest.raises(ModuleError) as caught:
                 await gateway.publish_report(pr, report, reserve_write=reserve)
             assert caught.value.code == "REPORT_NOT_PUBLISHABLE"
@@ -564,8 +594,15 @@ def test_exact_comment_body_is_confirmed_without_writing(tmp_path):
             task = await queue(store, pr)
             analysis = PythonCodeAnalyzer().analyze(pr)
             report = await OfflineReviewer("completed").review(task.id, pr, analysis)
-            upstream.comments.append(comment(19, format_review_comment(report)))
-            await coordinator(store, client).run(task.id)
+            upstream.comments.append(comment(19, render_summary(pr, report)))
+
+            class FixedReviewer:
+                async def review(self, task_id, pr, analysis):
+                    return report
+
+            worker = coordinator(store, client)
+            worker.reviewer = FixedReviewer()
+            await worker.run(task.id)
             assert (await store.get_task(task.id)).publication_status == "published"
             assert upstream.writes == []
 

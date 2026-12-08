@@ -7,7 +7,7 @@
 
 根据代码变更、函数上下文和静态证据生成有用、可核对的候选审查意见，同时作为项目负责人协调接口和集成。
 统一入口 AIReviewer.review 接收 task_id、PR 和 AnalysisResult，返回 ReviewReport。
-不获取 PR、不创建任务、不写库、不发布评论；模型不获得额外工具权限。
+AIReviewer 不获取 PR、不创建任务、不写库、不发布评论；模型不获得额外工具权限。本轮另外接手[GitHub 评论发布器](../github-summary-comments.md)，代码放 integrations，由 A 调度调用。
 
 ## 2. 从哪些文件开始
 

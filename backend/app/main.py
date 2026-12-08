@@ -15,7 +15,7 @@ from app.api.routes.webhooks import router as webhooks_router
 from app.core.config import Settings, configure_logging
 from app.core.errors import ModuleError
 from app.db.sqlite import SQLiteReviewRepository
-from app.integrations.github import GitHubGateway
+from app.integrations.github_comments import PublishingGitHubGateway as GitHubGateway
 from app.reviewers.fake import FakeReviewer
 from app.schemas.models import ErrorDetail, ErrorResponse, HealthResponse
 from app.services.contracts import AIReviewer, CodeAnalyzer, PullRequestSource

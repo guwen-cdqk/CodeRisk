@@ -28,7 +28,7 @@ from app.services.webhook_events import WebhookSnapshot
 
 logger = logging.getLogger(__name__)
 PUBLICATION_LOCK_WAIT = 50.0
-PUBLICATION_SKIPPED = frozenset({"STALE_SNAPSHOT", "PR_NOT_PUBLISHABLE"})
+PUBLICATION_SKIPPED = frozenset({"STALE_SNAPSHOT", "STALE_REPORT"})
 
 
 def _error_detail(error: Exception, code: str, message: str) -> ErrorDetail:
@@ -164,7 +164,7 @@ class ReviewCoordinator:
                 task_id,
                 "not_requested" if error.code in PUBLICATION_SKIPPED else "failed",
                 error_code=error.code,
-                clear_intent=error.code != "PUBLICATION_UNCONFIRMED",
+                clear_intent=error.code != "GITHUB_PUBLICATION_UNCERTAIN",
             )
         except Exception:
             await self.repository.finish_publication(

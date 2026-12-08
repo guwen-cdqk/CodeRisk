@@ -105,10 +105,9 @@ A-03 将进程退出后的 queued/running 保留供查询，A-04 负责标记中
 
 ## Q-09：评论与旧快照
 
-A-04 第一阶段按每 PR 一条总体评论实施。仅匹配认证自动化身份及首行 `<!-- coderisk:summary:v1 -->`。正文携带任务 ID 和 base/head，历史报告保留在网页。
+A-04 第一阶段复用 C 已实现的[总体评论组件](github-summary-comments.md)。每 PR 维护一条认证自动化身份的标记评论。先保存报告，再检查 PR 两侧 SHA、状态和现有评论，历史报告保留。旧快照或已有更新报告会跳过发布，记录 `STALE_SNAPSHOT` 或 `STALE_REPORT`。
 
-报告先提交 SQLite，发布前核对当前双 SHA 和 PR 状态。旧快照的发布状态为 `not_requested`，记录 `STALE_SNAPSHOT`。SQLite 按 PR 串行认领，并在写入前保留可读回核实的意图。GitHub 的快照读取和评论写入各自独立，正文写明关联快照。
-已启用发布时，非 Mock 的 completed/degraded 报告可回写。降级显式说明审查不完整，failed 只保留网页报告。详见 [A-04 第一阶段](a04-comment-publication.md)。
+启用回写时，新完成的非 Mock completed/degraded 报告自动进入发布。降级评论明确表示审查不完整，failed 只保留任务报告。SQLite 按 PR 串行认领，记录发布状态和未确认写入。GitHub 快照读取与评论写入各自独立，正文始终标记接收报告的双 SHA。见 [A-04 第一阶段](a04-comment-publication.md)。
 
 ## 讨论后的更新规则
 
