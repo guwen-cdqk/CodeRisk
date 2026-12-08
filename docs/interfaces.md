@@ -117,4 +117,4 @@ partial 输入保留结果并追加 MOCK_PARTIAL_ANALYSIS；summary 明确不完
 通过 A-03 协调器调用时，partial 分析会将最终报告与任务标为 degraded；独立调用 Fake 的 completed 只表示模拟调用结束。所有 Mock 结果仅供联调，不得当成真实审查结论发布。
 真实调用的 generated_at 使用当前时间；JSON 中 report 的时间固定供展示，不能假定完整 JSON 每次字节相同。
 
-默认 HTTP 使用 MockReadStore。关闭 Mock 后，A-03 使用 SQLite；注入快照来源与分析器后，POST /reviews 可持久化受理任务。默认 Reviewer 仍为 Fake，真实模型装配和 GitHub 评论发布尚未完成。
+默认 HTTP 使用 MockReadStore。关闭 Mock 后，A-03 使用 SQLite 和 B-03 分析器；配置 GitHub 快照来源后，POST /reviews 可持久化受理任务。默认 Reviewer 为 C-01 Fake。正式 Reviewer 与本地复现方式见 [A-03 任务说明](a03-review-tasks.md)。

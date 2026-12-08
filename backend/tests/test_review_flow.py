@@ -11,10 +11,11 @@ from uuid import uuid4
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from p0_demo import static_review_upstream
 from pydantic import ValidationError
-from test_github_gateway import NEW, OLD, FakeGitHub
 from test_webhooks import BASE, HEAD, SECRET, assert_error, make_payload, send
 
+from app.analyzers.analyzer import PythonCodeAnalyzer
 from app.core.config import Settings
 from app.db.sqlite import SQLiteReviewRepository
 from app.main import create_app
@@ -145,10 +146,10 @@ def test_http_admission_pending_query_and_persisted_fake(services):
         assert_error(restarted.post("/api/v1/reviews", json=BODY), 503, "NOT_CONFIGURED")
 
 
-def test_application_manages_real_a01_adapter_with_offline_http(services, monkeypatch):
-    settings, _, analyzer = services
+def test_default_a01_and_b03_produce_a_persisted_static_report(services, monkeypatch):
+    settings, _, _ = services
     settings.github_token = Settings(_env_file=None, github_token="synthetic-token").github_token
-    upstream = FakeGitHub()
+    upstream = static_review_upstream()
     transport = httpx.MockTransport(upstream)
     original_client = httpx.AsyncClient
     clients = []
@@ -159,31 +160,71 @@ def test_application_manages_real_a01_adapter_with_offline_http(services, monkey
         return client
 
     monkeypatch.setattr("app.main.httpx.AsyncClient", offline_client)
-    analyzer.result = AnalysisResult(head_sha=upstream.metadata["head"]["sha"], status="complete")
-    with TestClient(create_app(settings, analyzer=analyzer)) as client:
+    started, release = Event(), Event()
+    analyze = PythonCodeAnalyzer.analyze
+
+    def observe_running(analyzer, pr):
+        started.set()
+        assert release.wait(5)
+        return analyze(analyzer, pr)
+
+    monkeypatch.setattr(PythonCodeAnalyzer, "analyze", observe_running)
+    with TestClient(create_app(settings)) as client:
+        assert client.get("/health").json()["mode"] == "real"
         denied = client.post("/api/v1/reviews", json={"repository": "other/repo", "pr_number": 1})
         assert_error(denied, 403, "REPOSITORY_NOT_ALLOWED")
         assert upstream.requests == []
-        response = client.post("/api/v1/reviews", json={"repository": "demo/repo", "pr_number": 1})
-        assert response.status_code == 202
-        report = wait_for_report(client, response.json()["id"])
-        assert report.status == "completed" and report.is_mock
+        try:
+            response = client.post(
+                "/api/v1/reviews", json={"repository": "demo/repo", "pr_number": 1}
+            )
+            assert response.status_code == 202
+            task = response.json()
+            assert task["status"] == "queued" and task["is_mock"] is True
+            detail_url = f"/api/v1/tasks/{task['id']}"
+            assert started.wait(5)
+            assert client.get(detail_url).json()["status"] == "running"
+            assert_error(client.get(f"{detail_url}/report"), 409, "REPORT_NOT_READY")
+        finally:
+            release.set()
+        report = wait_for_report(client, task["id"])
+        detail = client.get(detail_url).json()
+        assert detail["status"] == report.status == "completed"
+        assert detail["id"] == str(report.task_id) == task["id"]
+        assert detail["base_sha"] == report.base_sha == upstream.metadata["base"]["sha"]
+        assert detail["head_sha"] == report.head_sha == upstream.metadata["head"]["sha"]
+        assert detail["is_mock"] and report.is_mock
+        assert {item.code for item in report.diagnostics} == {"MOCK_REVIEWER"}
+        (finding,) = report.findings
+        assert (finding.rule_id, finding.source, finding.evidence) == (
+            "PY-DEFAULT-001",
+            "static",
+            "def collect(items=[]):",
+        )
+        assert finding.location.model_dump() == {
+            "path": "src/collector.py",
+            "side": "new",
+            "start_line": 1,
+            "end_line": 1,
+        }
+        assert client.get("/api/v1/tasks").json()["items"] == [detail]
         assert all(
             req.headers["Authorization"] == "Bearer synthetic-token" for req in upstream.requests
         )
         assert not clients[0].is_closed
     assert len(clients) == 1 and clients[0].is_closed
-    _, pr = analyzer.calls[0]
-    assert pr.files[0].old_content == OLD.decode() and pr.files[0].new_content == NEW.decode()
+    settings.github_token = None
+    with TestClient(create_app(settings)) as restarted:
+        assert restarted.get(detail_url).json() == detail
+        assert restarted.get(f"{detail_url}/report").json() == report.model_dump(mode="json")
 
 
-def test_unconfigured_analysis_neither_fetches_nor_creates_task(services):
-    settings, gateway, _ = services
-    with TestClient(create_app(settings, gateway=gateway)) as client:
+def test_missing_github_credentials_do_not_create_task(services):
+    settings, _, _ = services
+    with TestClient(create_app(settings)) as client:
         assert_error(client.post("/api/v1/reviews", json=BODY), 503, "NOT_CONFIGURED")
         assert_error(send(client), 503, "NOT_CONFIGURED")
         assert client.get("/api/v1/tasks").json()["items"] == []
-    assert gateway.calls == []
 
 
 def test_task_store_failure_does_not_return_accepted(services):
