@@ -40,7 +40,7 @@ A-03 经 Q-05 确认，Task、Report 必填 `base_sha`，并支持终态 `degrad
 | Protocol / 方法 | 输入 → 输出 | 实现者与边界 |
 |---|---|---|
 | PullRequestSource.fetch_pull_request | repository、number → PullRequestData | A-01，按固定 SHA 获取数据 |
-| GitHubGateway.publish_report | PR、报告 → 评论 URL | A-04，发布及标记约定仍待 Q-09 |
+| GitHubGateway.publish_report | PR、已保存报告 → 评论 URL | C 提供 [PublishingGitHubGateway](github-summary-comments.md)，A-04 负责调用和发布状态/恢复；签名不变 |
 | CodeAnalyzer.analyze | PullRequestData → AnalysisResult | B，同步本地解析，不网络请求、不执行代码、不写库 |
 | AIReviewer.review | task_id、PR、分析结果 → ReviewReport | C，异步模型 I/O，不获取 PR/创建任务/存库/发布 |
 | ReviewCoordinator.submit | CreateReviewRequest → ReviewTask | A，取得快照、去重并安排执行 |
