@@ -17,7 +17,7 @@
 
 C-01 分支已经提供 [FakeReviewer](../../backend/app/reviewers/fake.py)、[共同 JSON 样例](../../backend/tests/fixtures/review_example.json)和 [11 个新增用例](../../backend/tests/test_reviewer.py)。
 调用方法与限制见 [接口文档示例](../interfaces.md#fake-reviewer)。
-C-02 已有[输入整理与可选模型适配器](../c02-model-adapter.md)，默认关闭，离线测试不收费；本地 C-03 已与已合并的 A-03 离线联调，尚未实测真实模型或默认启用。
+C-02 已有[输入整理与可选模型适配器](../c02-model-adapter.md)，默认关闭，离线测试不收费；本地 C-03 已与 A-03 联调，并于 2026-12-08 完成 4 条合成样例的真实 DeepSeek 验证，尚无正式质量评估。
 
 ## 3. 当前阶段任务
 
@@ -38,7 +38,7 @@ fake 响应覆盖正常、坏 JSON、未知字段、超时、限流。默认测�
 
 ### C-03 · P0 · 证据校验、合并和降级
 
-当前进展：[证据门禁、结果合并与报告组装](../c03-evidence-check.md)已实现，并在独立本地分支按 A-03 验证 HTTP/SQLite 联调；公共契约已确认，真实模型验证及 C 代码发布仍待完成。
+当前进展：[证据门禁、结果合并与报告组装](../c03-evidence-check.md)已实现，公共契约已确认，独立本地分支已完成 HTTP/SQLite 及真实 DeepSeek 样例验证；C 代码发布、真实 GitHub 闭环和质量对比仍待完成。
 
 在结构校验后核对文件、old/new 侧、真实行范围、证据和变更关联性，去重并保留有效静态发现。
 依赖 C-02 和 B 的结果约定；交付输出校验、报告组装与故障测试。虚构位置、错证据不能直接发布。

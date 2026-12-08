@@ -5,11 +5,11 @@
 ## 这次做到了哪一步
 
 现在能把 PR 和 B 的分析结果整理成提示词，通过独立适配器请求模型，并检查响应格式。
-默认关闭外部调用。离线测试使用合成样例和模拟 HTTP 响应，没有请求真实模型，也没有验证模型审查质量。
+默认关闭外部调用。离线测试使用合成样例和模拟 HTTP 响应。2026-12-08 已完成 4 条合成样例的真实 DeepSeek 流程验证，尚无正式质量评估；入口和范围见 [正式模型启动](live-model-setup.md)。
 
 这一步的输出是 **ReviewDraft（未经证据校验的草稿）**，不是 ReviewReport。
 例如“第 999 行存在风险”只要格式正确，仍可能成为草稿；C-03 必须验证实际文件、行号、证据和变更关联性。
-不能把草稿直接存成最终报告或发布到 GitHub。当前网页和协调入口没有接入这个适配器。
+不能把草稿直接存成最终报告或发布到 GitHub。正式工厂入口已通过 AIReviewer 将适配器接入协调流程；默认入口仍为 Mock。
 
 ## 从哪里看代码
 
@@ -87,7 +87,7 @@ DeepSeek 地址固定为官方 HTTPS 地址；不接受 PR 或网页传来的 en
 ## 接下来谁做什么
 
 C-03 已提供[证据校验、静态结果合并和正式 Reviewer](c03-evidence-check.md)。本地集成分支已按 A-03 的双 SHA/degraded 契约完成离线联调。A-03 已合并到 main；C 的正式 Reviewer 与模型适配代码仍只在本地。
-公共降级状态仍需受影响方共同评审 [Q-05](decisions.md#q05)，C 没有另改一套公共 Schema，也不把失败记为 completed。
+公共降级状态遵循已确认的 [Q-05](decisions.md#q05)，C 没有另改一套公共 Schema，也不把失败记为 completed。
 A 负责以后装配最终 Reviewer、保存报告和发布评论；D 展示结果与限制；B 继续提供正确的上下文和分析诊断。
 
 实现核对的是 DeepSeek 官方 [Chat API](https://api-docs.deepseek.com/api/create-chat-completion/)、

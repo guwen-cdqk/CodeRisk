@@ -2,7 +2,7 @@
 
 基于 Python 代码变更分析的 AI Pull Request 风险审查系统。
 
-**A-03 与 B-03 已合并到 main，Q-05 接口已确认。默认保留 Mock 开发模式。本地分支已完成 C-02/C-03 与 A/B 的离线联调；C 代码尚未上传，真实模型尚未验收。**
+**A-03 与 B-03 已合并到 main，Q-05 接口已确认。默认保留 Mock 开发模式。本地 C 分支已完成 A/B/C 离线联调及 4 条合成样例的真实 DeepSeek 验证；C 代码尚未上传，真实 GitHub 闭环尚未验收。**
 
 <a id="documentation"></a>
 

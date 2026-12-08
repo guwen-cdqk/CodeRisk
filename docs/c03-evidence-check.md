@@ -9,7 +9,7 @@
 它包含 findings、diagnostics 和 incomplete，不是 ReviewReport，不决定 HTTP/任务状态，不保存或发布结果。
 本地 `feat/C-03-reviewer-integration` 分支已与 main 的 A-03 同步，新增
 [AIReviewer](../backend/app/reviewers/ai_reviewer.py) 组装正式报告，见下节。
-2026-12-05，Q-05 已按负责人授权完成统一验证，A-03 已合并到 main。C 的正式 Reviewer 与模型适配代码尚未上传；默认应用仍使用 FakeReviewer，尚未启用真实模型。
+2026-12-05，Q-05 已按负责人授权完成统一验证，A-03 已合并到 main。C 的正式 Reviewer 与模型适配代码尚未上传；默认入口仍为 FakeReviewer。2026-12-08 已通过[显式模型入口](live-model-setup.md)完成 4 条合成样例的真实 DeepSeek 验证。
 
 ## 正式 Reviewer 与 A 的调用
 

@@ -137,4 +137,4 @@ C 模块沿用已合并 A-03 的公共契约，没有自行新增 Schema 字段�
 `app.reviewers.ai_reviewer.AIReviewer` 实现公共 `review(task_id, pr, analysis) -> ReviewReport`，
 消费上述 provider 和门禁，填写固定双 SHA 与 completed/degraded。预检失败按 Fake 相同契约抛 ModuleError。
 取消向上抛出；A 负责整体 failed、任务认领、保存、查询和发布。构造及离线验证见 [C-03 说明](c03-evidence-check.md)。
-当前 C 实现已在本地基于已合并 A-03 集成；真实模型调用与 C 代码的主分支发布尚未完成。
+当前 C 实现已在本地基于已合并 A-03 集成，使用[显式模型工厂入口](live-model-setup.md)完成 4 条合成样例的真实 DeepSeek 调用；C 代码的主分支发布、真实 GitHub 闭环与质量评估尚未完成。
