@@ -33,6 +33,6 @@ Qwen 使用 `CODERISK_AI_PROVIDER=qwen`、`CODERISK_QWEN_ENABLED=true`、`CODERI
 - 离线：DeepSeek/Qwen 选择、完成/限流降级、静态结果保存、默认 Mock、缺少配置和客户端关闭。
 - 真实 DeepSeek：在负责人批准的 5 元预算内，4 条手写 Python 样例完成 HTTP 受理→B 分析→真实模型→证据门禁→SQLite→报告查询。实际输入 4,336 tokens，输出 713 tokens；按峰时未命中输入 2 元、输出 8 元/百万 tokens 估算 0.014376 元，账单可能因时段/缓存更低。价格来源：[官方价格](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)。
 - 三个风险样例保留静态与 AI 候选，普通加法样例无候选。模型已能看到静态发现，这不是盲测，也不是质量或准确率结论。
-- 当前只做精确位置/证据去重。静态和 AI 引用范围不同的同类问题仍可能重复，后续用标注集评估并改进。
+- 首次真实验证时，静态和 AI 引用范围不同导致重复。后续 [C-04](c04-evaluation.md) 通过离线回放加入唯一静态锚点归并；其他模糊重复仍可能保留，尚无完整质量结论。
 
 本次使用合成快照，没有访问真实 GitHub、发布评论或验证 Docker。完整本地实验报告、数据库和脚本保留在忽略的本地目录，不随代码上传。
