@@ -1,6 +1,6 @@
 # 正式模型入口与本地验证
 
-本地 C 分支提供 `app.bootstrap:create_runtime_app`：装配真实 B 分析器、选定的 Reviewer，并由应用生命周期创建与关闭模型 HTTP 客户端。`app.main:app` 继续提供默认 Mock 入口。
+本分支提供 `app.bootstrap:create_runtime_app`：装配真实 B 分析器、选定的 Reviewer，并由应用生命周期创建与关闭模型 HTTP 客户端。`app.main:app` 继续提供默认 Mock 入口。
 
 ## 启动
 

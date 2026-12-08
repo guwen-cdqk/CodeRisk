@@ -52,7 +52,7 @@ def check_review(
 
     Reuses B-01's pure file-level parser; never runs PR code or asks a model.
     None means a model failure and requires an explicit safe error. Report/status
-    assembly awaits the shared degraded contract; never turn incomplete into success.
+    assembly uses the shared degraded contract; never turn incomplete into success.
     """
     if analysis.head_sha != pr.head_sha:
         raise ModuleError(

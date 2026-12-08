@@ -2,7 +2,7 @@
 
 基于 Python 代码变更分析的 AI Pull Request 风险审查系统。
 
-**A-03 与 B-03 已合并到 main，Q-05 接口已确认。默认保留 Mock 开发模式。本地 C 分支已完成 A/B/C 离线联调及 4 条合成样例的真实 DeepSeek 验证；C 代码尚未上传，真实 GitHub 闭环尚未验收。**
+**A-03 与 B-03 已合并到 main，Q-05 接口已确认。本分支增加 C-02/C-03 模型适配、证据校验与显式启动入口，已完成离线联调及 4 条合成样例的真实 DeepSeek 验证。默认保留 Mock，真实 GitHub 闭环尚未验收。**
 
 <a id="documentation"></a>
 
@@ -25,10 +25,11 @@
 | [C：AI 审查](docs/roles/c-ai-review.md) | 模型适配、证据校验、质量与架构协调 |
 | [C-02 适配器说明](docs/c02-model-adapter.md) | 输入范围、配置、离线测试及未校验草稿的使用限制 |
 | [C-03 证据门禁](docs/c03-evidence-check.md) | 引用核对、静态优先合并和不完整结果的边界 |
+| [正式模型启动](docs/live-model-setup.md) | 选择 DeepSeek/Qwen、配置凭证及已验证范围 |
 | [D：前端与测试部署](docs/roles/d-frontend-testing.md) | 页面、API、集成/E2E、CI 和部署 |
 
 每条规则只在所属文档维护，角色文档引用公共约定。需求中的“作者/审查者/维护者”是使用角色，A/B/C/D 是开发分工。
-A-03 分支实现的拟议公共契约仍待团队评审。
+A-03 公共契约已按 Q-05 确认；后续字段变化继续同步实现与消费方。
 
 ```text
 docs/

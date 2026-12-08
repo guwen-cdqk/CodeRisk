@@ -2,14 +2,14 @@
 
 [文档导航](../README.md#documentation) · [C 的任务](roles/c-ai-review.md) · [C-02 模型适配](c02-model-adapter.md)
 
-## 当前交付
+## 当前已完成
 
 [evidence.py](../backend/app/reviewers/evidence.py) 提供 `check_review(pr, analysis, draft)`，
 把 C-02 的模型草稿与静态发现核对后合并，返回 C 内部的 CheckedReview。
 它包含 findings、diagnostics 和 incomplete，不是 ReviewReport，不决定 HTTP/任务状态，不保存或发布结果。
-本地 `feat/C-03-reviewer-integration` 分支已与 main 的 A-03 同步，新增
+本分支已与 main 的 A-03 同步，新增
 [AIReviewer](../backend/app/reviewers/ai_reviewer.py) 组装正式报告，见下节。
-2026-12-05，Q-05 已按负责人授权完成统一验证，A-03 已合并到 main。C 的正式 Reviewer 与模型适配代码尚未上传；默认入口仍为 FakeReviewer。2026-12-08 已通过[显式模型入口](live-model-setup.md)完成 4 条合成样例的真实 DeepSeek 验证。
+2026-12-05，Q-05 已按负责人授权完成统一验证，A-03 已合并到 main。本分支提供正式 Reviewer 与模型适配代码；默认入口仍为 FakeReviewer。2026-12-08 已通过[显式模型入口](live-model-setup.md)完成 4 条合成样例的真实 DeepSeek 验证。
 
 ## 正式 Reviewer 与 A 的调用
 
