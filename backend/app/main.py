@@ -9,6 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
+from app.analyzers.analyzer import PythonCodeAnalyzer
 from app.api.routes.reviews import router as reviews_router
 from app.api.routes.webhooks import router as webhooks_router
 from app.core.config import Settings, configure_logging
@@ -57,13 +58,14 @@ def create_app(
                 snapshot_gateway = GitHubGateway(
                     client, allowed_repositories=settings.github_allowed_repositories
                 )
+            code_analyzer = analyzer if analyzer is not None else PythonCodeAnalyzer()
             review_engine = reviewer if reviewer is not None else FakeReviewer()
             if reviewer_factory is not None:
                 model_client = await resources.enter_async_context(httpx.AsyncClient())
                 review_engine = reviewer_factory(model_client)
             coordinator = ReviewCoordinator(
                 snapshot_gateway,
-                analyzer,
+                code_analyzer,
                 review_engine,
                 repository,
                 reviewer_is_mock=isinstance(review_engine, FakeReviewer),
@@ -71,7 +73,7 @@ def create_app(
             app.state.coordinator = coordinator
             if webhook_submitter is None:
                 app.state.webhook_submitter = coordinator.submit_webhook
-            if snapshot_gateway is not None and analyzer is not None:
+            if snapshot_gateway is not None:
                 app.state.mode = "real"
             try:
                 yield

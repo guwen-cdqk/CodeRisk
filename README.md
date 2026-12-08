@@ -2,7 +2,7 @@
 
 基于 Python 代码变更分析的 AI Pull Request 风险审查系统。
 
-**A-03 与 B-03 已合并到 main，Q-05 接口已确认。本分支增加 C-02/C-03 模型适配、证据校验与显式启动入口，已完成离线联调及 4 条合成样例的真实 DeepSeek 验证。默认保留 Mock，真实 GitHub 闭环尚未验收。**
+**A-03 与 B-03 已合并到 main，Q-05 接口已确认。本分支增加 C-02/C-03 模型适配、证据校验与显式启动入口，已完成离线联调及 4 条合成样例的真实 DeepSeek 验证。默认保留 Mock；关闭 Mock 后默认装配 B-03，Reviewer 仍须显式选择。真实 GitHub 闭环尚未验收。**
 
 <a id="documentation"></a>
 
@@ -20,7 +20,7 @@
 | [决策记录](docs/decisions.md) | 已确定方向、待讨论的接口/预算/部署方案 |
 | [A：后端与 GitHub](docs/roles/a-backend-github.md) | PR 获取、Webhook、任务协调、存储与评论 |
 | [A-01 适配器说明](docs/a01-github-fetch.md) | 配置、快照校验、错误策略与支持范围 |
-| [A-03 任务说明](docs/a03-review-tasks.md) | SQLite、任务执行、配置和联调边界 |
+| [A-03 任务说明](docs/a03-review-tasks.md) | SQLite、任务执行、配置和本地 P0 演示 |
 | [B：代码分析](docs/roles/b-code-analysis.md) | Diff、AST、函数定位、静态规则 |
 | [C：AI 审查](docs/roles/c-ai-review.md) | 模型适配、证据校验、质量与架构协调 |
 | [C-02 适配器说明](docs/c02-model-adapter.md) | 输入范围、配置、离线测试及未校验草稿的使用限制 |

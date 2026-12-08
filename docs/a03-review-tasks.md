@@ -6,9 +6,35 @@
 
 - 默认 `CODERISK_MOCK_ENABLED=true`。GET 使用内置示例，手动 POST 返回 503。
 - 设置 `CODERISK_MOCK_ENABLED=false` 后，GET 使用 `CODERISK_REVIEW_DB`，本地默认是仓库根目录的 `reviews.sqlite3`。目录应已存在且服务有写权限。已有数据在缺少提交依赖时仍可查询。
-- 新任务需要可信服务端的 `CODERISK_GITHUB_TOKEN`、仓库允许列表和注入的 `CodeAnalyzer`。B-03 已提供 `PythonCodeAnalyzer()`，使用 `create_app(settings, analyzer=PythonCodeAnalyzer())` 装配；默认入口尚未自动注入分析器，因此直接启动时对新任务返回 503。令牌由 FastAPI 生命周期管理的 HTTP 客户端使用。测试可注入离线 gateway。
-- 可以通过 `create_app(settings, analyzer=..., reviewer=...)` 接 C 的实现。未传 reviewer 时使用 C-01 Fake，新任务和报告会带 `is_mock=true`。此时 `completed` 表示 Fake 调用完成，报告带 `MOCK_REVIEWER` 诊断。
+- 新任务需要可信服务端的 `CODERISK_GITHUB_TOKEN` 和仓库允许列表。SQLite 模式默认装配 B-03 的 `PythonCodeAnalyzer()`，仍可通过 `create_app(settings, analyzer=...)` 注入其他实现。令牌由 FastAPI 生命周期管理的 HTTP 客户端使用。离线演示注入使用 `httpx.MockTransport` 的 A-01 网关。
+- C 的接入点是 `create_app(settings, reviewer=...)`。未传 reviewer 时使用 C-01 Fake，新任务和报告会带 `is_mock=true`。此时 `completed` 表示 Fake 调用完成，报告带 `MOCK_REVIEWER` 诊断。
 - Webhook 继续配置独立的投递数据库和密钥。Docker 镜像使用 `/var/lib/coderisk` 保存两库，Compose 的 `coderisk-data` 卷挂载该目录。
+
+## 复现本地 P0 审查
+
+先按 [README](../README.md#本地启动) 安装后端依赖，在本次检出的仓库根目录启动离线后端。使用独立数据库文件，便于重复查看受理结果。
+
+```powershell
+New-Item -ItemType Directory -Force work | Out-Null
+$env:PYTHONPATH = (Resolve-Path backend).Path
+.\.venv\Scripts\python.exe backend/tests/p0_demo.py --db work/p0-demo.sqlite3
+```
+
+另开终端，在 `frontend` 目录执行 `npm ci` 和 `npm run dev`，访问 `http://127.0.0.1:5173`。提交 `demo/repo` 的 PR `1`，若任务仍在排队或审查中，点击刷新详情。完成后可看到 `PY-DEFAULT-001`、两侧 SHA 与 Mock 标记。提交 `unlisted/repo` 的 PR `1` 可查看真实的 403 错误和请求编号。
+
+保持后端运行，在 `frontend` 目录运行真实本地浏览器测试。Windows 使用已安装的 Edge，其他平台需预先安装 Playwright Chromium。
+
+```powershell
+$env:CODERISK_API_TARGET = "http://127.0.0.1:8000"
+$env:CODERISK_P0_E2E = "1"
+npm run test:browser -- e2e/p0-review.spec.ts
+```
+
+该浏览器测试通过 Vite 代理访问本地 FastAPI。离线网络边界在 A-01 的 HTTP 客户端，PR 元数据、Diff 和 blob 来自合成响应。协调器执行 B-03，将静态发现与 C-01 Mock 报告提交到 SQLite。退出演示服务并用同一数据库重启，已完成的任务仍可查询。
+
+## 接入正式 Reviewer
+
+C 已提供 Q-05 兼容的 `AIReviewer` 和[正式模型入口](live-model-setup.md)。使用 `CODERISK_AI_PROVIDER` 选择模型，DeepSeek 读取 `CODERISK_LLM_*`，Qwen 读取独立的 `CODERISK_QWEN_*`；API 地址由适配器固定。main.py 通过 `reviewer_factory` 创建独立模型客户端，并随应用生命周期关闭。也可注入 `reviewer=...`，此时客户端由调用方管理。正式报告保留任务 ID、base/head 与有效静态发现，模型失败时保留诊断与降级结果。
 
 ## 写入和执行
 
@@ -24,4 +50,4 @@
 
 任务表及快照格式在本阶段首次引入，已有 A-02 投递库无需迁移。早期注入 Fake Coordinator 形成的投递记录仍指向当时的模拟任务，因此正式联调应使用与正式任务库配对的投递文件。快照含原始源码，报告可能包含证据片段。数据库文件同样需要受控访问。Q-04 尚无已冻结的自动清理期限，本阶段不自动清理。
 
-B-03 已通过接口和离线流程验证；正式 C Reviewer 在本地分支完成组合验证，尚未上传。前端已通过本地 HTTP/SQLite 正常与降级报告的桌面、手机验证。授权 GitHub 仓库、真实模型调用和 Docker 部署仍待验收。
+已提供离线 HTTP 和浏览器复现入口，并通过显式模型入口完成 4 条合成样例的真实 DeepSeek 验证。授权 GitHub 仓库的完整审查、真实 Qwen 与 Docker 部署仍待验收。
