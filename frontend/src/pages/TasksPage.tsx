@@ -1,3 +1,4 @@
+import { Pagination, type PagingProps } from "../components/Pagination";
 import type { ReviewTask, TaskList } from "../api";
 import { EmptyState, ErrorState, Loading } from "../components/Feedback";
 import { ReviewForm } from "../components/ReviewForm";
@@ -8,7 +9,8 @@ export function TasksPage({
   reload,
   open,
   accepted,
-}: {
+  ...paging
+}: PagingProps & {
   tasks: TaskList | null;
   error: unknown;
   reload: () => void;
@@ -35,9 +37,9 @@ export function TasksPage({
                 审查任务{" "}
                 <span className="count">{tasks?.items.length ?? "—"}</span>
               </h2>
-              <p>当前返回的任务 · 按服务端顺序展示</p>
+              <p>当前页任务 · 按服务端顺序展示</p>
             </div>
-            <button className="text-button" onClick={reload}>
+            <button className="text-button" onClick={reload} disabled={paging.loading}>
               刷新列表
             </button>
           </div>
@@ -90,6 +92,7 @@ export function TasksPage({
               ))}
             </div>
           )}
+          <Pagination tasks={tasks} {...paging} />
           <div className="panel-footnote">
             所有时间均为北京时间。空发现不代表代码正确或安全。
           </div>

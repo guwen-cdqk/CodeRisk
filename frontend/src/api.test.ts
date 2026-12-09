@@ -2,6 +2,7 @@ import { expect, it, vi } from "vitest";
 import { ApiError, errorMessage, get } from "./api";
 it.each([
   [404, "未找到该任务或报告"],
+  [409, "操作与当前任务状态冲突"],
   [422, "请求内容不符合要求"],
   [501, "本次未创建任务"],
   [503, "服务暂不可用"],

@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { usePolling } from "../usePolling";
+import { useCallback } from "react";
 import { ApiError, get, type ReviewTask, type ReviewReport } from "../api";
 import { ErrorState, Loading } from "../components/Feedback";
 import { Report } from "../components/Report";
@@ -8,6 +9,8 @@ import {
   PublicationStatus,
   TaskStatus,
 } from "../components/Status";
+interface DetailResult { task: ReviewTask; report: ReviewReport | null; reportError: unknown }
+const pollDetail = ({task, reportError}: DetailResult) => !reportError && (task.status === "queued" || task.status === "running" || task.publication_status === "pending");
 export function DetailPage({
   id,
   back,
@@ -17,44 +20,20 @@ export function DetailPage({
   back: () => void;
   accepted: boolean;
 }) {
-  const [task, setTask] = useState<ReviewTask | null>(null);
-  const [report, setReport] = useState<ReviewReport | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const [reportError, setReportError] = useState<unknown>(null);
-  const [loading, setLoading] = useState(true);
-  const [version, setVersion] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-    setReportError(null);
-    setReport(null);
-    setTask(null);
-    async function load() {
-      try {
-        const next = await get<ReviewTask>(`/tasks/${id}`, controller.signal);
-        if (controller.signal.aborted) return;
-        setTask(next);
-        if (next.status !== "queued" && next.status !== "running") {
-          try {
-            const result = await get<ReviewReport>(
-              `/tasks/${id}/report`,
-              controller.signal,
-            );
-            if (!controller.signal.aborted) setReport(result);
-          } catch (err) {
-            if (!controller.signal.aborted) setReportError(err);
-          }
-        }
-      } catch (err) {
-        if (!controller.signal.aborted) setError(err);
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
-      }
+  const load = useCallback(async (signal: AbortSignal): Promise<DetailResult> => {
+    const task = await get<ReviewTask>(`/tasks/${id}`, signal);
+    let report: ReviewReport | null = null;
+    let reportError: unknown = null;
+    if (task.status !== "queued" && task.status !== "running") {
+      try { report = await get<ReviewReport>(`/tasks/${id}/report`, signal); }
+      catch (err) { reportError = err; }
     }
-    void load();
-    return () => controller.abort();
-  }, [id, version]);
+    return {task, report, reportError};
+  }, [id]);
+  const {data, error, loading, polling, reload} = usePolling(load, pollDetail);
+  const task = data?.task ?? null;
+  const report = data?.report ?? null;
+  const reportError = data?.reportError ?? null;
   return (
     <>
       <button className="back-link" onClick={back}>
@@ -72,18 +51,20 @@ export function DetailPage({
         </div>
         <button
           className="button secondary"
-          onClick={() => setVersion((v) => v + 1)}
+          onClick={reload}
+          disabled={loading}
         >
           刷新详情
         </button>
       </header>
+      <p className="refresh-hint" aria-live="polite">{polling ? "每 3 秒自动刷新，任务及发布结束后停止。" : "自动刷新已停止，可手动刷新详情。"}</p>
       {accepted && (
         <p className="notice accepted" role="status">
           提交已被服务受理。任务详情以服务端返回结果为准。
         </p>
       )}
       {error ? (
-        <ErrorState error={error} retry={() => setVersion((v) => v + 1)} />
+        <ErrorState error={error} retry={reload} />
       ) : (
         <>
           {task && (
@@ -135,7 +116,7 @@ export function DetailPage({
                 <h2>
                   {task.status === "queued" ? "任务正在排队" : "审查正在进行"}
                 </h2>
-                <p>报告尚未生成，请稍后刷新详情查看结果。</p>
+                <p>报告尚未生成，页面将自动刷新；连接失败后可手动刷新。</p>
               </div>
             )}
           {reportError instanceof ApiError && reportError.status === 409 ? (
@@ -147,9 +128,19 @@ export function DetailPage({
             reportError != null && (
               <ErrorState
                 error={reportError}
-                retry={() => setVersion((v) => v + 1)}
+                retry={reload}
               />
             )
+          )}
+          {task && (task.status === "failed" || task.status === "degraded" || task.publication_status === "failed") && (
+            <section className="notice warning" aria-labelledby="retry-title">
+              <h2 id="retry-title">重试操作</h2>
+              <p id="retry-help">重试接口待接入：当前服务未提供审查或评论重试接口。刷新只重新读取状态，不会重新执行审查或发布。</p>
+              <div className="pagination-actions">
+                {(task.status === "failed" || task.status === "degraded") && <button className="button secondary" disabled aria-describedby="retry-help">重新审查（待接入）</button>}
+                {task.publication_status === "failed" && <button className="button secondary" disabled aria-describedby="retry-help">重发评论（待接入）</button>}
+              </div>
+            </section>
           )}
           {report && <Report report={report} />}
         </>

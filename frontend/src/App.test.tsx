@@ -12,7 +12,7 @@ beforeEach(() => {
   handle = (url) => {
     if (url === "/health")
       return json({ status: "ok", service: "CodeRisk", mode: "mock" });
-    if (url === "/api/v1/tasks") return json(taskList);
+    if (url.startsWith("/api/v1/tasks?")) return json(taskList);
     if (url === `/api/v1/tasks/${task.id}`) return json(task);
     if (url.endsWith("/report")) return json(report);
     return json(
@@ -71,7 +71,7 @@ it("shows loading followed by an empty list and empty history", async () => {
   let resolve!: (value: Response) => void;
   const base = handle;
   handle = (url) =>
-    url === "/api/v1/tasks"
+    url.startsWith("/api/v1/tasks?")
       ? new Promise((r) => {
           resolve = r;
         })
@@ -89,7 +89,7 @@ it("shows a network error then reloads successfully", async () => {
   const base = handle;
   let broken = true;
   handle = (url) => {
-    if (url === "/api/v1/tasks" && broken)
+    if (url.startsWith("/api/v1/tasks?") && broken)
       return Promise.reject(new TypeError("offline"));
     return base(url);
   };
@@ -302,6 +302,58 @@ it("does not label an unconfigured service as mock", async () => {
   render(<App />);
   expect(await screen.findByText("服务未配置")).toBeVisible();
   expect(screen.queryByText("Mock 联调环境")).not.toBeInTheDocument();
+});
+
+it("requests pages on demand, keeps the correct totals and polls only active work", async () => {
+  const user = userEvent.setup();
+  const fetchMock = vi.mocked(fetch);
+  let page = 0;
+  handle = (url) => {
+    if (url === "/health") return json({ mode: "mock", status: "ok", service: "CodeRisk" });
+    if (url === "/api/v1/tasks?limit=20&offset=0") {
+      page++;
+      const items = page === 1 ? [{ ...task, status: "running" }] : [task];
+      return json({ items, total: 21, limit: 20, offset: 0 });
+    }
+    if (url === "/api/v1/tasks?limit=20&offset=20")
+      return json({ items: [task], total: 21, limit: 20, offset: 20 });
+    return json({ error: { code: "NOT_FOUND", message: "Not found" } }, 404);
+  };
+  render(<App />);
+  await waitFor(() => expect(screen.getByRole("button", { name: "下一页" })).toBeEnabled());
+  expect(screen.getByText("当前页每 3 秒自动刷新")).toBeVisible();
+  await waitFor(() => expect(screen.getByText("自动刷新已停止，可手动刷新")).toBeVisible(), { timeout: 5000 });
+  expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("offset=0"))).toBe(true);
+  await user.click(screen.getByRole("button", { name: "下一页" }));
+  expect(await screen.findByText("第 21–21 条 / 共 21 条")).toBeVisible();
+  expect(screen.getByRole("button", { name: "下一页" })).toBeDisabled();
+  expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("offset=20"))).toBe(true);
+  expect(screen.getByText("自动刷新已停止，可手动刷新")).toBeVisible();
+});
+
+it("shows disabled retry scopes without making an undefined retry request", async () => {
+  const failed = { ...task, status: "degraded" as const, publication_status: "failed" as const };
+  const base = handle;
+  handle = (url) => url === `/api/v1/tasks/${task.id}` ? json(failed) : base(url);
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "查看 demo/coderisk #1 报告" }));
+  expect(await screen.findByRole("heading", { name: "重试操作" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "重新审查（待接入）" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "重发评论（待接入）" })).toBeDisabled();
+  expect(screen.getByText(/当前服务未提供审查或评论重试接口/)).toBeVisible();
+  expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/retry"))).toBe(false);
+});
+
+it("stops detail polling on terminal states and aborts on navigation", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "查看 demo/coderisk #1 报告" }));
+  expect(await screen.findByText("自动刷新已停止，可手动刷新详情。")).toBeVisible();
+  const detailRequest = vi.mocked(fetch).mock.calls.find(([url]) => url === `/api/v1/tasks/${task.id}`)!;
+  expect(detailRequest[1]?.signal?.aborted).toBe(false);
+  await user.click(screen.getByRole("button", { name: "返回任务列表" }));
+  expect(detailRequest[1]?.signal?.aborted).toBe(true);
 });
 
 it("loads an incomplete report in SQLite mode and shows both snapshot SHAs", async () => {

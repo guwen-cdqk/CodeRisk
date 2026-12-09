@@ -1,3 +1,4 @@
+import { Pagination, type PagingProps } from "../components/Pagination";
 import type { TaskList } from "../api";
 import { EmptyState, ErrorState, Loading } from "../components/Feedback";
 import { formatTime, ModeBadge, TaskStatus } from "../components/Status";
@@ -6,7 +7,8 @@ export function HistoryPage({
   error,
   reload,
   open,
-}: {
+  ...paging
+}: PagingProps & {
   tasks: TaskList | null;
   error: unknown;
   reload: () => void;
@@ -34,7 +36,7 @@ export function HistoryPage({
                 : "读取当前任务查询结果"}
             </p>
           </div>
-          <button className="text-button" onClick={reload}>
+          <button className="text-button" onClick={reload} disabled={paging.loading}>
             刷新记录
           </button>
         </div>
@@ -102,6 +104,7 @@ export function HistoryPage({
             </table>
           </div>
         )}
+        <Pagination tasks={tasks} {...paging} />
         <div className="panel-footnote">
           本页展示当前查询范围，不作为全库审查效果统计。
         </div>

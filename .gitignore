@@ -24,3 +24,5 @@ test-results/
 /work/
 /outputs/
 *.zip
+
+/backups/

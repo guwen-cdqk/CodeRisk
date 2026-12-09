@@ -35,7 +35,7 @@ A 牵头装配，B/C 提供实现，D 协助联调；依赖、Docker、CI 变更
 
 作者负责自己模块单元测试，D 负责页面、跨模块和浏览器验证。具体用例只在各角色文件维护。
 后端跑 pytest、Ruff check、Ruff format --check、pip check；前端跑 npm run build 和新增的页面/E2E 命令。
-CI 当前只有后端检查和前端构建，新 E2E 由 D 接入；远程结果以对应提交 Actions 为准。
+CI 包含后端检查、前端单测/构建、桌面与手机浏览器 E2E，以及 Docker 探针；远程结果以对应提交 Actions 为准。
 
 一条最小链路完成时，应能演示：
 
@@ -77,12 +77,38 @@ Vite 代理使用启动进程的 CODERISK_API_TARGET，默认本机 8000；不�
 
 ## 7. Docker 与部署基线
 
-在有 Docker 的环境，从根目录 `docker compose up --build`；停止用 `docker compose down`。
-现有配置为开发基线，尚未实测；前端是 Vite 开发服务器，不直接作公网生产服务。宿主机映射仅回环地址。
-Compose 将两份 SQLite 文件放在数据卷，A/D 仍需验证部署和备份恢复。
+D 收尾配置：前端多阶段构建后由非 root Nginx 提供静态文件，不再运行 Vite 开发服务器。
+宿主机仅监听回环地址：前端 `http://127.0.0.1:5173`，后端 `http://127.0.0.1:8000`。
+Nginx 将 `/api/`、`/health` 转发至 backend；Compose 等待后端健康检查通过再启动前端。
 
-D 完成实测后在本节更新系统/版本、实际命令和地址、凭证变量名、Webhook 可达性、访问保护、数据路径及恢复步骤。
-记录实际通过/失败/未验证，不记录凭证值。真实调用需要专用授权环境，不要求每位成员配置 Key。
+```sh
+docker compose config --quiet
+docker compose up --build --wait --wait-timeout 180
+python scripts/docker_smoke.py
+docker compose restart backend
+python scripts/docker_smoke.py --restored
+docker compose down
+```
+
+探针验证静态文件、健康/API 代理、Mock 报告；另用真实 SQLite adapter 写入专用合成任务，并验证重启后可读。
+它不把 Mock 查询当真实业务 E2E，不调用 GitHub/LLM。业务链路由浏览器 P0 测试另行覆盖。
+
+默认 `CODERISK_MOCK_ENABLED=true`，不需要凭证；真实服务装配见 [A-03](a03-review-tasks.md)。
+`coderisk-data` 命名卷中分别保存 `/var/lib/coderisk/reviews.sqlite3` 与
+`/var/lib/coderisk/webhook-deliveries.sqlite3`。不要用 `down -v`，该操作会删除数据卷。
+
+### 备份、恢复与回退
+
+1. 在仓库根目录建立 `backups/`（个人工件，不提交），执行 `docker compose stop backend`，避免 SQLite 写入中备份。
+2. `docker compose run --rm --no-deps -v "${PWD}/backups:/backup" backend python -c "import shutil; shutil.make_archive('/backup/coderisk-data', 'zip', '/var/lib/coderisk')"`。
+3. `docker compose start backend`；归档包含审查数据，应私下保存，不作为 CI 工件上传。
+4. 恢复前再次停后端并备份现有卷。只使用自己的可信备份：
+   `docker compose run --rm --no-deps -v "${PWD}/backups:/backup:ro" backend python -c "import shutil; shutil.unpack_archive('/backup/coderisk-data.zip', '/var/lib/coderisk')"`，再启动后端。
+5. 代码回退使用 `git revert <D收尾提交>` 并重新构建镜像，数据卷保留；不要直接覆盖其他成员提交。
+
+本机为 Windows，未安装 Docker/WSL，`docker compose version` 实际报命令不存在；本机容器与归档恢复未验收。
+CI 新增独立 Docker 作业，运行上述启动/代理/SQLite 重启探针。容器结果以对应提交 Actions 为准。
+目前不开放公网，也未配置共享访问保护或真实 Webhook 可达性；这些需 A/维护者确认。
 
 ## 8. 文档怎样维护
 

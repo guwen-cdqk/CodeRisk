@@ -444,3 +444,9 @@ td time {
 .skip-link:focus {
   top: 10px;
 }
+
+.pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 20px; border-top: 1px solid var(--line); }
+.pagination p { margin: 0; }
+.refresh-hint { display: block; font-size: 13px; line-height: 1.7; color: var(--muted); }
+.pagination-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.pagination-actions button { min-height: 44px; }
