@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     mock_enabled: bool = True
     review_db: Path = ROOT / "reviews.sqlite3"
     github_token: SecretStr | None = None
+    github_publish_enabled: bool = False
     github_allowed_repositories: frozenset[str] = frozenset()
     github_webhook_secret: SecretStr | None = None
     github_webhook_delivery_db: Path = ROOT / "webhook-deliveries.sqlite3"

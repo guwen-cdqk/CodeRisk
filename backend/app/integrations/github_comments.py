@@ -1,6 +1,7 @@
-"""Single-process PR summary publisher. Caller owns the authenticated HTTP client."""
+"""GitHub 总体评论发布器，由调用方管理认证客户端。"""
 
 import asyncio
+import hashlib
 import json
 import re
 from datetime import datetime
@@ -20,6 +21,7 @@ from app.integrations.github import (
     _validate_repository,
 )
 from app.schemas.models import CommitSHA, PullRequestData, RepositoryName, ReviewReport, Schema
+from app.services.contracts import ReserveCommentWrite
 
 MARKER = "<!-- coderisk:summary:v1 -->"
 STATE_PREFIX = "<!-- coderisk:report:v1 "
@@ -120,6 +122,10 @@ def render_summary(pr: PullRequestData, report: ReviewReport) -> str:
     return body + footer
 
 
+def _digest(body: str) -> str:
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
 def _uncertain() -> ModuleError:
     return ModuleError(
         "GITHUB_PUBLICATION_UNCERTAIN",
@@ -129,11 +135,7 @@ def _uncertain() -> ModuleError:
 
 
 class PublishingGitHubGateway(GitHubGateway):
-    """Adds the existing publish_report port without changing the A-01 fetcher.
-
-    Uses GET /user: user/PAT tokens only. One instance/worker must own publishing.
-    No automatic request retries, deletions, model calls or database writes.
-    """
+    """基于认证账号发布总体评论，应用入口可注入持久化写入回调。"""
 
     def __init__(self, *args, max_comment_pages: int = 10, **kwargs):
         super().__init__(*args, **kwargs)
@@ -154,7 +156,11 @@ class PublishingGitHubGateway(GitHubGateway):
                 and data["base"]["sha"] == pr.base_sha
                 and data["head"]["sha"] == pr.head_sha
             )
-            active = data["state"] == "open" and data["draft"] is False
+            active = (
+                data["state"] == "open"
+                and data["draft"] is False
+                and data.get("merged") is not True
+            )
         except (KeyError, TypeError, AttributeError):
             raise ModuleError("GITHUB_INVALID_RESPONSE", "PR metadata is incomplete") from None
         if not matches or not active:
@@ -285,10 +291,21 @@ class PublishingGitHubGateway(GitHubGateway):
                 raise _uncertain() from None
             self._uncertain_creates.discard(key)
             return data["html_url"]
+        except (httpx.ConnectTimeout, httpx.ConnectError, httpx.PoolTimeout):
+            self._uncertain_creates.discard(key)
+            raise ModuleError(
+                "GITHUB_WRITE_NOT_SENT", "Could not send the comment write", retryable=True
+            ) from None
         except httpx.RequestError:
             raise _uncertain() from None
 
-    async def publish_report(self, pr: PullRequestData, report: ReviewReport) -> str:
+    async def publish_report(
+        self,
+        pr: PullRequestData,
+        report: ReviewReport,
+        *,
+        reserve_write: ReserveCommentWrite | None = None,
+    ) -> str:
         if not isinstance(pr, PullRequestData) or not isinstance(report, ReviewReport):
             raise ModuleError(
                 "INVALID_PUBLICATION_INPUT", "Publication input is invalid", status_code=422
@@ -322,14 +339,18 @@ class PublishingGitHubGateway(GitHubGateway):
         try:
             async with asyncio.timeout(self._limits.snapshot_timeout):
                 async with self._publication_lock:
-                    return await self._publish(pr, report, key)
+                    return await self._publish(pr, report, key, reserve_write)
         except TimeoutError:
-            if key in self._uncertain_creates:
+            if reserve_write is not None or key in self._uncertain_creates:
                 raise _uncertain() from None
             raise ModuleError("GITHUB_TIMEOUT", "Publication timed out", retryable=True) from None
 
     async def _publish(
-        self, pr: PullRequestData, report: ReviewReport, key: tuple[str, int]
+        self,
+        pr: PullRequestData,
+        report: ReviewReport,
+        key: tuple[str, int],
+        reserve_write: ReserveCommentWrite | None,
     ) -> str:
         await self._current(pr)
         user = await _get_json(self._client, "/user", limits=self._limits)
@@ -354,21 +375,78 @@ class PublishingGitHubGateway(GitHubGateway):
                     "A newer or incomparable report is already published",
                     status_code=409,
                 )
-            await self._current(pr)  # Recheck immediately before returning/writing.
+        else:
+            comment = None
+
+        same_body = comment is not None and comment["body"] == body
+        if reserve_write is not None:
+            reserved = await reserve_write(
+                report.task_id,
+                _digest(comment["body"]) if comment else None,
+                None if same_body else _digest(body),
+            )
+            await self._current(pr)
+            if not reserved:
+                raise _uncertain()
+        else:
+            if comment is None and key in self._uncertain_creates:
+                raise _uncertain()
+            await self._current(pr)
+        if comment:
             self._uncertain_creates.discard(key)
-            if comment["body"] == body:
+            if same_body:
                 return comment["html_url"]
-            return await self._write(
+            method, path, comment_id = (
                 "PATCH",
                 f"/repos/{pr.repository}/issues/comments/{comment['id']}",
-                body,
-                pr,
-                actor,
                 comment["id"],
             )
-        if key in self._uncertain_creates:
-            raise _uncertain()  # An earlier POST may still complete: never blind-create again.
-        await self._current(pr)
-        return await self._write(
-            "POST", f"/repos/{pr.repository}/issues/{pr.number}/comments", body, pr, actor, None
-        )
+        else:
+            method, path, comment_id = (
+                "POST",
+                f"/repos/{pr.repository}/issues/{pr.number}/comments",
+                None,
+            )
+
+        if reserve_write is None:
+            return await self._write(method, path, body, pr, actor, comment_id)
+        try:
+            return await self._write(method, path, body, pr, actor, comment_id)
+        except ModuleError as error:
+            if error.code not in ("GITHUB_WRITE_NOT_SENT", "GITHUB_PUBLICATION_UNCERTAIN"):
+                raise
+            if error.code == "GITHUB_WRITE_NOT_SENT":
+                # 只有确认未发送时才可再写，先重新核对评论和快照。
+                found = await self._owned_comments(pr, actor)
+                await self._current(pr)
+                current_comments = [item for item, _ in found]
+                if len(current_comments) == 1 and current_comments[0]["body"] == body:
+                    return current_comments[0]["html_url"]
+                if current_comments != ([comment] if comment is not None else []):
+                    raise ModuleError(
+                        "GITHUB_COMMENT_AMBIGUOUS", "The comment changed before retry"
+                    ) from None
+                try:
+                    return await self._write(method, path, body, pr, actor, comment_id)
+                except ModuleError as retry_error:
+                    if retry_error.code != "GITHUB_PUBLICATION_UNCERTAIN":
+                        raise
+            return await self._confirm_write(pr, actor, body, comment_id)
+
+    async def _confirm_write(
+        self, pr: PullRequestData, actor: int, body: str, comment_id: int | None
+    ) -> str:
+        # 可能写入时只读回核实。SQLite 在无法确认时保留意图。
+        for attempt in range(2):
+            if attempt:
+                await asyncio.sleep(0.2)
+            try:
+                found = await self._owned_comments(pr, actor)
+            except ModuleError:
+                continue
+            if len(found) == 1:
+                comment, _ = found[0]
+                if comment["body"] == body and (comment_id is None or comment["id"] == comment_id):
+                    self._uncertain_creates.discard((pr.repository.casefold(), pr.number))
+                    return comment["html_url"]
+        raise _uncertain()

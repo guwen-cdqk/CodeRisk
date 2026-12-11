@@ -4,6 +4,7 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
+from typing import Literal
 from uuid import UUID
 
 from anyio import to_thread
@@ -18,6 +19,7 @@ from app.schemas.models import (
     TaskList,
     TaskStatus,
 )
+from app.services.contracts import PublicationClaim, PublicationResult
 
 CREATE_TASKS = """
 CREATE TABLE IF NOT EXISTS review_tasks (
@@ -34,6 +36,25 @@ CREATE TABLE IF NOT EXISTS review_tasks (
     UNIQUE (repository, pr_number, base_sha, head_sha),
     CHECK ((status IN ('queued', 'running')) = (report_json IS NULL))
 )
+"""
+CREATE_PUBLICATIONS = """
+CREATE TABLE IF NOT EXISTS review_publications (
+    task_id TEXT PRIMARY KEY NOT NULL,
+    repository TEXT NOT NULL COLLATE NOCASE,
+    pr_number INTEGER NOT NULL,
+    active INTEGER NOT NULL CHECK (active IN (0, 1)),
+    write_digest TEXT,
+    error_code TEXT,
+    comment_url TEXT
+)
+"""
+PUBLICATION_CLAIM_INDEX = """
+CREATE UNIQUE INDEX IF NOT EXISTS review_publication_claim
+ON review_publications (repository, pr_number) WHERE active = 1
+"""
+PUBLICATION_INTENT_INDEX = """
+CREATE UNIQUE INDEX IF NOT EXISTS review_publication_intent
+ON review_publications (repository, pr_number) WHERE write_digest IS NOT NULL
 """
 TASK_COLUMNS = "task_id, repository, pr_number, base_sha, head_sha, status, task_json"
 
@@ -249,6 +270,143 @@ class SQLiteReviewRepository:
                 """,
                 (task.status, task.model_dump_json(), report_json, str(task.id)),
             )
+
+    async def claim_publication(
+        self, task_id: UUID, *, fail_if_busy: bool = False
+    ) -> PublicationClaim:
+        return await to_thread.run_sync(self._claim_publication, task_id, fail_if_busy)
+
+    def _claim_publication(self, task_id: UUID, fail_if_busy: bool) -> PublicationClaim:
+        with self._transaction(write=True) as db:
+            row = self._by_id(db, task_id)
+            if row is None:
+                return "done"
+            task = _read_task(row)
+            if (
+                task.is_mock
+                or task.status not in (TaskStatus.COMPLETED, TaskStatus.DEGRADED)
+                or task.publication_status != "not_requested"
+            ):
+                return "done"
+
+            db.execute(CREATE_PUBLICATIONS)
+            db.execute(PUBLICATION_CLAIM_INDEX)
+            db.execute(PUBLICATION_INTENT_INDEX)
+            key = (str(task.id), task.repository.lower(), task.pr_number)
+            cursor = db.execute(
+                """
+                INSERT INTO review_publications (task_id, repository, pr_number, active)
+                VALUES (?, ?, ?, 1) ON CONFLICT DO NOTHING
+                """,
+                key,
+            )
+            if cursor.rowcount:
+                self._set_publication_status(db, task, "pending")
+                return "claimed"
+            if db.execute(
+                "SELECT 1 FROM review_publications WHERE task_id = ?", (str(task_id),)
+            ).fetchone():
+                return "done"
+            if not fail_if_busy:
+                return "busy"
+            db.execute(
+                """
+                INSERT INTO review_publications
+                    (task_id, repository, pr_number, active, error_code)
+                VALUES (?, ?, ?, 0, 'PUBLICATION_BUSY')
+                """,
+                key,
+            )
+            self._set_publication_status(db, task, "failed")
+            return "done"
+
+    @staticmethod
+    def _set_publication_status(
+        db: sqlite3.Connection, task: ReviewTask, status: PublicationResult | Literal["pending"]
+    ) -> None:
+        updated = task.model_copy(update={"publication_status": status})
+        db.execute(
+            "UPDATE review_tasks SET task_json = ? WHERE task_id = ?",
+            (updated.model_dump_json(), str(task.id)),
+        )
+
+    async def reserve_comment_write(
+        self, task_id: UUID, observed_digest: str | None, desired_digest: str | None
+    ) -> bool:
+        return await to_thread.run_sync(
+            self._reserve_comment_write, task_id, observed_digest, desired_digest
+        )
+
+    def _reserve_comment_write(
+        self, task_id: UUID, observed_digest: str | None, desired_digest: str | None
+    ) -> bool:
+        with self._transaction(write=True) as db:
+            claim = db.execute(
+                """
+                SELECT repository, pr_number FROM review_publications
+                WHERE task_id = ? AND active = 1
+                """,
+                (str(task_id),),
+            ).fetchone()
+            if claim is None:
+                raise ModuleError("PUBLICATION_NOT_CLAIMED", "Publication is not claimed")
+            intent = db.execute(
+                """
+                SELECT task_id, write_digest FROM review_publications
+                WHERE repository = ? AND pr_number = ? AND write_digest IS NOT NULL
+                """,
+                (claim["repository"], claim["pr_number"]),
+            ).fetchone()
+            if intent is not None:
+                if intent["write_digest"] != observed_digest:
+                    return False
+                db.execute(
+                    "UPDATE review_publications SET write_digest = NULL WHERE task_id = ?",
+                    (intent["task_id"],),
+                )
+            db.execute(
+                "UPDATE review_publications SET write_digest = ? WHERE task_id = ?",
+                (desired_digest, str(task_id)),
+            )
+            return True
+
+    async def finish_publication(
+        self,
+        task_id: UUID,
+        status: PublicationResult,
+        *,
+        error_code: str | None = None,
+        comment_url: str | None = None,
+        clear_intent: bool = False,
+    ) -> None:
+        await to_thread.run_sync(
+            self._finish_publication, task_id, status, error_code, comment_url, clear_intent
+        )
+
+    def _finish_publication(
+        self,
+        task_id: UUID,
+        status: PublicationResult,
+        error_code: str | None,
+        comment_url: str | None,
+        clear_intent: bool,
+    ) -> None:
+        with self._transaction(write=True) as db:
+            row = self._by_id(db, task_id)
+            if row is None:
+                raise _corrupt_data()
+            task = _read_task(row)
+            cursor = db.execute(
+                """
+                UPDATE review_publications SET active = 0, error_code = ?, comment_url = ?,
+                    write_digest = CASE WHEN ? THEN NULL ELSE write_digest END
+                WHERE task_id = ? AND active = 1
+                """,
+                (error_code, comment_url, clear_intent, str(task_id)),
+            )
+            if cursor.rowcount != 1 or task.publication_status != "pending":
+                raise ModuleError("PUBLICATION_NOT_CLAIMED", "Publication is not claimed")
+            self._set_publication_status(db, task, status)
 
     async def get_report(self, task_id: UUID) -> ReviewReport | None:
         return await to_thread.run_sync(self._get_report, task_id)

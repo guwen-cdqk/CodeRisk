@@ -2,7 +2,7 @@
 
 本轮由 C 接手报告排版与 GitHub 评论创建/更新。实现位于 `backend/app/integrations/github_comments.py`；`PublishingGitHubGateway` 继承 A-01 的只读获取器，实现现有 `GitHubGateway.publish_report(pr, report) -> str` 端口。
 
-默认 main 已使用该完整网关，PR 获取行为不变。**现有协调器尚未在 finish 后自动调用发布端口，也没有持久化发布状态的新方法。** A 继续负责这两步及发布重试/中断恢复；本轮没有替换调度和数据库流程，没有向真实 PR 发送评论。
+默认 main 已使用该完整网关，PR 获取行为不变。[A-04 第一阶段](a04-comment-publication.md)在报告保存后按配置触发发布，并用 SQLite 持久化发布状态和未确认写入。
 
 ## 调用与凭证
 
@@ -39,9 +39,9 @@ publisher: GitHubGateway = PublishingGitHubGateway(
 
 同一实例串行发布，整个操作（含等待锁）受现有 GitHub 总超时限制。默认最多 10 页、每页 100 条；达到上限仍无法确认列表结束时拒绝写入。
 
-写请求没有自动重试。POST 超时、取消、408/5xx、异常成功响应或成功响应超限，都可能表示远端已完成写入。实例保留“不确定创建”标记；再次调用先查列表，若已找到评论就对账/更新，仍未找到则返回不确定错误，不盲目再 POST。明确的 4xx 拒绝可以在权限/限流问题解决后重新调用。PATCH 是已知评论的更新，失败后同样先读现状。
+独立调用时，写请求没有自动重试。POST 超时、取消、408/5xx、异常成功响应或成功响应超限，都可能表示远端已完成写入。实例保留“不确定创建”标记；再次调用先查列表，若已找到评论就对账/更新，仍未找到则返回不确定错误，不盲目再 POST。明确的 4xx 拒绝可以在权限/限流问题解决后重新调用。PATCH 是已知评论的更新，失败后同样先读现状。
 
-该保护只限当前实例和进程；A 必须持久化发布阶段/不确定状态，并在重启后处理，不能将重建客户端视为安全重发许可。不承诺多 worker 或严格 exactly-once。若创建请求可能尚在远端执行，列表暂时为空不能证明“没有发布”。
+应用装配时传入 `reserve_write`，在写请求前提交持久化意图。确认未发送时，重查后可重试一次。可能写入时只读回确认，列表为空仍保留早先的写入意图。独立调用保留原接口及单实例保护。
 
 | 错误 | A 的接入建议 |
 |---|---|
@@ -54,12 +54,10 @@ publisher: GitHubGateway = PublishingGitHubGateway(
 
 错误消息不包含远端响应正文、token 或源码。`retryable=true` 表示可恢复/可对账，不表示允许无条件再发 POST。
 
-## A 还需接什么
+## A-04 装配及后续
 
-- 为协调器提供明确的发布依赖；`finish(report)` 成功后，使用同任务的已保存 report 和 snapshot 调用本端口。不要在保存失败时发布。
-- 保存 publication_status 的 pending/published/failed（或跳过后的 not_requested），按需保存 URL 和独立发布错误；公开字段变化须同步 Schema/TS/fixture。
-- **不要把发布错误塞进现有 task.error。** 该字段与 report.error 对齐，查询时有一致性校验；应另建发布错误字段/记录，不能破坏已保存报告。
-- 发布重试仅用原报告，不重新调用 B/模型；跨进程/重启的对账、恢复和过时检查仍由 A-04 管理。
+- 协调器在 `finish(report)` 成功后才调用发布端口。SQLite 独立保存 `publication_status`、URL 和发布错误码。`task.error` 继续与 `report.error` 对齐。
+- A-04 第二阶段接入重试和中断恢复。发布重试使用原报告，无需重新调用分析器或模型。
 
 ## 验证范围
 

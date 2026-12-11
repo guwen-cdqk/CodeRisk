@@ -119,7 +119,7 @@ added 的 old_content、removed 的 new_content 为 `None`，表示这一侧按�
 
 真实授权仓库验收未执行；Q-01 身份/权限和 Q-03 预算仍待团队确认。
 合并前请 B Review 路径、Diff 起点与缺失标记，C Review 公共模型兼容性，D Review 依赖与 CI。
-本模块没有实现 publish_report，因此仅交付 Protocol 的 A-01 fetch 部分；不提前伪造 A-04 行为。
+快照读取可独立使用。评论发布由继承自 A-01 的[发布网关](github-summary-comments.md)提供，并在 [A-04 第一阶段](a04-comment-publication.md)装配。
 
 2026-10-29，Windows / Python 3.12.15 本次实际验证：
 
