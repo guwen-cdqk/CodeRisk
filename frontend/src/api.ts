@@ -1,4 +1,4 @@
-// A-03 contract, including the proposed Q-05 snapshot and degraded status fields.
+// 任务和报告的 HTTP 接口类型。
 export interface ErrorDetail {
   code: string;
   message: string;
@@ -17,6 +17,9 @@ export interface ReviewTask {
   head_sha: string;
   status: "queued" | "running" | "completed" | "degraded" | "failed";
   publication_status: "not_requested" | "pending" | "published" | "failed";
+  publication_error_code: string | null;
+  publication_attempt: number;
+  attempt: number;
   error: ErrorDetail | null;
   created_at: string;
   is_mock: boolean;
@@ -57,6 +60,9 @@ export interface TaskList {
 export interface CreateReviewRequest {
   repository: string;
   pr_number: number;
+}
+export interface RetryTaskRequest {
+  scope: "review" | "publication";
 }
 export interface Health {
   mode: "mock" | "real" | "unconfigured";

@@ -409,7 +409,7 @@ def test_coordinator_review_transitions(services, case, status, code, called):
     asyncio.run(verify())
 
 
-def test_shutdown_leaves_running_task_visible_without_reexecution(services):
+def test_shutdown_marks_running_task_interrupted_without_reexecution(services):
     settings, gateway, analyzer = services
     entered = Event()
 
@@ -424,7 +424,10 @@ def test_shutdown_leaves_running_task_visible_without_reexecution(services):
         task_id = client.post("/api/v1/reviews", json=BODY).json()["id"]
         assert entered.wait(5)
     with TestClient(create_app(settings, gateway=gateway, analyzer=analyzer)) as restarted:
-        assert restarted.get(f"/api/v1/tasks/{task_id}").json()["status"] == "running"
-        assert_error(restarted.get(f"/api/v1/tasks/{task_id}/report"), 409, "REPORT_NOT_READY")
+        task = restarted.get(f"/api/v1/tasks/{task_id}").json()
+        assert task["status"] == "failed" and task["error"]["code"] == "INTERRUPTED"
+        report = restarted.get(f"/api/v1/tasks/{task_id}/report").json()
+        assert report["status"] == "failed" and report["error"] == task["error"]
+        assert {item["code"] for item in report["diagnostics"]} == {"INTERRUPTED"}
         assert restarted.post("/api/v1/reviews", json=BODY).json()["id"] == task_id
     assert len(analyzer.calls) == 1

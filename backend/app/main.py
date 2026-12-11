@@ -47,6 +47,30 @@ def create_app(
             yield
             return
         async with AsyncExitStack() as resources:
+            try:
+                resources.enter_context(repository.execution_lock())
+                await repository.recover_interrupted()
+            except ModuleError as error:
+                await resources.aclose()
+                app.state.review_start_error = error
+
+                async def unavailable(_snapshot):
+                    failure = app.state.review_start_error
+                    raise ModuleError(
+                        failure.code,
+                        failure.message,
+                        status_code=failure.status_code,
+                        retryable=failure.retryable,
+                    )
+
+                if webhook_submitter is None:
+                    app.state.webhook_submitter = unavailable
+                try:
+                    yield
+                finally:
+                    app.state.review_start_error = None
+                    app.state.webhook_submitter = webhook_submitter
+                return
             snapshot_gateway = gateway
             token = (
                 settings.github_token.get_secret_value().strip() if settings.github_token else ""
@@ -69,6 +93,9 @@ def create_app(
                 review_engine,
                 repository,
                 reviewer_is_mock=isinstance(review_engine, FakeReviewer),
+                snapshot_verifier=snapshot_gateway
+                if isinstance(snapshot_gateway, GitHubGateway)
+                else None,
                 publisher=(
                     snapshot_gateway
                     if settings.github_publish_enabled
@@ -84,7 +111,10 @@ def create_app(
             try:
                 yield
             finally:
-                await coordinator.close()
+                try:
+                    await coordinator.close()
+                finally:
+                    await repository.recover_interrupted()
                 app.state.coordinator = None
                 app.state.webhook_submitter = webhook_submitter
                 app.state.mode = "unconfigured"
@@ -97,6 +127,7 @@ def create_app(
     )
     application.state.settings = settings
     application.state.coordinator = None
+    application.state.review_start_error = None
     application.state.mode = "mock" if settings.mock_enabled else "unconfigured"
     application.state.review_store = repository if repository is not None else MockReadStore()
     application.state.webhook_submitter = webhook_submitter
