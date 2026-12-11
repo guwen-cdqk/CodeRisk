@@ -5,6 +5,9 @@ export const task: ReviewTask = {
   ...shared.task,
   status: "completed",
   publication_status: "not_requested",
+  publication_error_code: null,
+  publication_attempt: 0,
+  attempt: 1,
   error: null,
 };
 export const report: ReviewReport = {
