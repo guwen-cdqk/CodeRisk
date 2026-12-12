@@ -1,4 +1,4 @@
-// 任务和报告的 HTTP 接口类型。
+// Task/report contract including A-04 retry attempts.
 export interface ErrorDetail {
   code: string;
   message: string;
@@ -17,9 +17,9 @@ export interface ReviewTask {
   head_sha: string;
   status: "queued" | "running" | "completed" | "degraded" | "failed";
   publication_status: "not_requested" | "pending" | "published" | "failed";
-  publication_error_code: string | null;
-  publication_attempt: number;
   attempt: number;
+  publication_attempt: number;
+  publication_error_code: string | null;
   error: ErrorDetail | null;
   created_at: string;
   is_mock: boolean;
@@ -60,9 +60,6 @@ export interface TaskList {
 export interface CreateReviewRequest {
   repository: string;
   pr_number: number;
-}
-export interface RetryTaskRequest {
-  scope: "review" | "publication";
 }
 export interface Health {
   mode: "mock" | "real" | "unconfigured";
@@ -109,12 +106,26 @@ export function createReview(
     signal,
   });
 }
+export type RetryScope = "review" | "publication";
+export function retryTask(id: string, scope: RetryScope, signal?: AbortSignal): Promise<ReviewTask> {
+  return request<ReviewTask>(`/api/v1/tasks/${encodeURIComponent(id)}/retry`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ scope }),
+    signal,
+  });
+}
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
+    if (error.status === 401 || error.status === 403)
+      return `当前会话没有操作权限，请通过团队认证入口访问后重试。（${error.code}）`;
+    if (error.code === "RETRY_NOT_CONFIGURED")
+      return "服务尚未启用重试，请联系团队维护者配置重试代理。";
     if (error.status === 501)
       return "审查流程尚未接通。本次未创建任务，请等待服务接入后再提交。";
     if (error.status === 503) return "服务暂不可用，请稍后重试。";
     if (error.status === 404) return "未找到该任务或报告，请返回任务列表。";
+    if (error.status === 409) return "操作与当前任务状态冲突，请刷新后核对状态。";
     if (error.status === 422)
       return "请求内容不符合要求，请检查仓库名称和 PR 编号。";
     return `${error.message}（${error.code}）`;
