@@ -390,7 +390,9 @@ pre {
 .table-scroll {
   overflow-x: auto;
 }
-.history-scroll-hint { display: none; }
+.history-scroll-hint {
+  display: none;
+}
 table {
   border-collapse: collapse;
   width: 100%;
@@ -445,12 +447,41 @@ td time {
   top: 10px;
 }
 
-.pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 20px; border-top: 1px solid var(--line); }
-.pagination p { margin: 0; }
-.refresh-hint { display: block; font-size: 13px; line-height: 1.7; color: var(--muted); }
-.pagination-actions { display: flex; flex-wrap: wrap; gap: 12px; }
-.pagination-actions button { min-height: 44px; }
+.pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px;
+  border-top: 1px solid var(--line);
+}
+.pagination p {
+  margin: 0;
+}
+.refresh-hint {
+  display: block;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+.pagination-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.pagination-actions button {
+  min-height: 44px;
+}
 
-.retry-confirmation { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid currentColor; }
-.retry-confirmation h3 { margin: 0 0 .5rem; }
-.previous-report { margin-top: 1.5rem; }
+.retry-confirmation {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid currentColor;
+}
+.retry-confirmation h3 {
+  margin: 0 0 0.5rem;
+}
+.previous-report {
+  margin-top: 1.5rem;
+}

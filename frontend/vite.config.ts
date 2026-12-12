@@ -9,10 +9,16 @@ export default defineConfig({
         configure(proxy) {
           // Local development only: keep the operator credential in the Vite process.
           proxy.on("proxyReq", (request, incoming) => {
-            if (incoming.method === "POST" && /^\/api\/v1\/tasks\/[^/]+\/retry$/.test(incoming.url ?? "")) {
+            if (
+              incoming.method === "POST" &&
+              /^\/api\/v1\/tasks\/[^/]+\/retry$/.test(incoming.url ?? "")
+            ) {
               request.removeHeader("authorization");
               if (process.env.CODERISK_RETRY_TOKEN)
-                request.setHeader("Authorization", `Bearer ${process.env.CODERISK_RETRY_TOKEN}`);
+                request.setHeader(
+                  "Authorization",
+                  `Bearer ${process.env.CODERISK_RETRY_TOKEN}`,
+                );
             }
           });
         },

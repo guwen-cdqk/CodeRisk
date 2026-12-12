@@ -107,7 +107,14 @@ export function createReview(
   });
 }
 export type RetryScope = "review" | "publication";
-export function retryTask(id: string, scope: RetryScope, signal?: AbortSignal): Promise<ReviewTask> {
+export interface RetryTaskRequest {
+  scope: RetryScope;
+}
+export function retryTask(
+  id: string,
+  scope: RetryScope,
+  signal?: AbortSignal,
+): Promise<ReviewTask> {
   return request<ReviewTask>(`/api/v1/tasks/${encodeURIComponent(id)}/retry`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -125,7 +132,8 @@ export function errorMessage(error: unknown): string {
       return "审查流程尚未接通。本次未创建任务，请等待服务接入后再提交。";
     if (error.status === 503) return "服务暂不可用，请稍后重试。";
     if (error.status === 404) return "未找到该任务或报告，请返回任务列表。";
-    if (error.status === 409) return "操作与当前任务状态冲突，请刷新后核对状态。";
+    if (error.status === 409)
+      return "操作与当前任务状态冲突，请刷新后核对状态。";
     if (error.status === 422)
       return "请求内容不符合要求，请检查仓库名称和 PR 编号。";
     return `${error.message}（${error.code}）`;
