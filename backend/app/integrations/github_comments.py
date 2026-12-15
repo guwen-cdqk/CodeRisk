@@ -145,17 +145,52 @@ class PublishingGitHubGateway(GitHubGateway):
         self._publication_lock = asyncio.Lock()
         self._uncertain_creates: set[tuple[str, int]] = set()
 
+    async def check_current_snapshot(self, pr: PullRequestData) -> None:
+        _validate_repository(pr.repository)
+        _validate_number(pr.number)
+        if pr.repository.casefold() not in self._allowed:
+            raise ModuleError(
+                "REPOSITORY_NOT_ALLOWED", "Repository is not allowed", status_code=403
+            )
+        await self._current(pr)
+
+    async def reconcile_publication(self, pr: PullRequestData, digest: str) -> str | None:
+        """只读取并核对当前自动化身份名下的唯一总体评论。"""
+        try:
+            async with asyncio.timeout(self._limits.snapshot_timeout):
+                try:
+                    await self.check_current_snapshot(pr)
+                except ModuleError as error:
+                    if error.code != "STALE_SNAPSHOT":
+                        raise
+                    # 只读确认历史写入时允许 PR 已经推进或关闭。
+                comments = await self._owned_comments(pr, await self._actor())
+                if len(comments) == 1:
+                    comment, _ = comments[0]
+                    if _digest(comment["body"]) == digest:
+                        return comment["html_url"]
+                return None
+        except TimeoutError:
+            raise ModuleError("GITHUB_TIMEOUT", "Publication reconciliation timed out") from None
+
+    async def _actor(self) -> int:
+        user = await _get_json(self._client, "/user", limits=self._limits)
+        if not isinstance(user, dict) or type(user.get("id")) is not int or user["id"] <= 0:
+            raise ModuleError("GITHUB_INVALID_RESPONSE", "Authenticated user is unavailable")
+        return user["id"]
+
     async def _current(self, pr: PullRequestData) -> None:
         data = await _get_json(
             self._client, f"/repos/{pr.repository}/pulls/{pr.number}", limits=self._limits
         )
         try:
-            matches = (
-                data["number"] == pr.number
-                and data["base"]["repo"]["full_name"].casefold() == pr.repository.casefold()
-                and data["base"]["sha"] == pr.base_sha
-                and data["head"]["sha"] == pr.head_sha
-            )
+            if (
+                type(data["number"]) is not int
+                or data["number"] != pr.number
+                or data["base"]["repo"]["full_name"].casefold() != pr.repository.casefold()
+            ):
+                raise ModuleError("GITHUB_INVALID_RESPONSE", "PR identity does not match")
+            matches = (data["base"]["sha"], data["head"]["sha"]) == (pr.base_sha, pr.head_sha)
             active = (
                 data["state"] == "open"
                 and data["draft"] is False
@@ -353,10 +388,7 @@ class PublishingGitHubGateway(GitHubGateway):
         reserve_write: ReserveCommentWrite | None,
     ) -> str:
         await self._current(pr)
-        user = await _get_json(self._client, "/user", limits=self._limits)
-        if not isinstance(user, dict) or type(user.get("id")) is not int or user["id"] <= 0:
-            raise ModuleError("GITHUB_INVALID_RESPONSE", "Authenticated user is unavailable")
-        actor = user["id"]
+        actor = await self._actor()
         comments = await self._owned_comments(pr, actor)
         if len(comments) > 1:
             raise ModuleError(

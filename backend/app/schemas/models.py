@@ -156,6 +156,9 @@ class ReviewTask(Schema):
     status: TaskStatus
     is_mock: bool = False
     publication_status: Literal["not_requested", "pending", "published", "failed"] = "not_requested"
+    publication_error_code: str | None = None
+    publication_attempt: int = Field(default=0, ge=0)
+    attempt: int = Field(default=1, ge=1)
     error: ErrorDetail | None = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
@@ -170,6 +173,10 @@ class TaskList(Schema):
 class CreateReviewRequest(Schema):
     repository: RepositoryName
     pr_number: int = Field(gt=0, le=SQLITE_MAX_INTEGER)
+
+
+class RetryTaskRequest(Schema):
+    scope: Literal["review", "publication"]
 
 
 class HealthResponse(Schema):

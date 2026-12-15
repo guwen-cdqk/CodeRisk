@@ -86,20 +86,19 @@ finish(report) -> None
 ```
 
 finish 根据报告 ID 读取 running 任务，校验 base/head 与 Mock 标志，并从报告生成匹配的终态。事务失败时保留此前已提交的状态。
-A-03 将进程退出后的 queued/running 保留供查询，A-04 负责标记中断和恢复。Q-04 尚无确认的清理期限，A-03 保留原始快照与报告并使用独立 delivery 库。
+A-04 在取得 SQLite 执行锁后将遗留 queued/running 原子标记为 INTERRUPTED，并保留可查询报告。Q-04 尚无确认的清理期限，A-03 保留原始快照与报告并使用独立 delivery 库。
 
 <a id="q07"></a>
 
 ## Q-07：输入与重试
 
 先用仓库+PR 编号。若支持链接，只解析明确支持的 GitHub PR 路径，不抓取任意网址。
-拟议新增 POST /api/v1/tasks/{task_id}/retry，scope 为 review 或 publication，受理返回 202 ReviewTask。
+POST /api/v1/tasks/{task_id}/retry 接收 review 或 publication 范围，提交状态后返回 202 ReviewTask。
 
 - review：failed/degraded 且快照可用、未过时；复用任务 ID；queued/running/completed 拒绝重复重跑。
 - publication：审查完成或降级、报告存在且发布失败；只重发评论，不再调用 AI；过时结果不重发。
 
-首版不必做完整重试历史表。旧报告可保留到新结果原子替换；重试运行中，页面把它标为“上次结果”。
-重复点击必须并发防护；404/409/422/503 等沿用安全错误结构。当前路由尚不存在。
+旧报告按尝试归档，运行时通过指定 attempt 查询上次结果。受理、执行与发布认领用 SQLite 事务保护。接口默认关闭，启用后需要服务端凭证。详见 [第二阶段](a04-retry-recovery.md)。
 
 <a id="q09"></a>
 

@@ -41,6 +41,7 @@ A-03 经 Q-05 确认，Task、Report 必填 `base_sha`，并支持终态 `degrad
 |---|---|---|
 | PullRequestSource.fetch_pull_request | repository、number → PullRequestData | A-01，按固定 SHA 获取数据 |
 | GitHubGateway.publish_report | PR、已保存报告、可选写入回调 → 已确认的评论 URL | [PublishingGitHubGateway](github-summary-comments.md)，A-04 装配时传入持久化写入回调 |
+| GitHubGateway.check_current_snapshot / reconcile_publication | 固定 PR 或待确认摘要 → 校验结果或已确认评论 URL | A-04，只读核对当前快照或已发生的发布 |
 | CodeAnalyzer.analyze | PullRequestData → AnalysisResult | B，同步本地解析，不网络请求、不执行代码、不写库 |
 | AIReviewer.review | task_id、PR、分析结果 → ReviewReport | C，异步模型 I/O，不获取 PR/创建任务/存库/发布 |
 | ReviewCoordinator.submit | CreateReviewRequest → ReviewTask | A，取得快照、去重并安排执行 |
@@ -51,6 +52,7 @@ A-03 经 Q-05 确认，Task、Report 必填 `base_sha`，并支持终态 `degrad
 | ReviewRepository.finish | ReviewReport → 无返回值 | A，校验当前 running 任务，原子保存报告和终态 |
 | ReviewRepository.get_task / list_tasks / get_report | 任务标识或分页 → 任务、列表或报告 | A，读取已提交数据 |
 | ReviewRepository.claim_publication / reserve_comment_write / finish_publication | 已保存的任务、写入意图、发布结果 | A-04，提交发布状态、按 PR 互斥并隔离不确定写入 |
+| ReviewRepository.retry_review / retry_publication / confirm_publication | 任务、尝试编号或可核实的发布意图 | A-04，归档前次报告、认领发布重试或确认历史回执 |
 
 B 的同步分析由 A 放在线程执行；async 本身不会自动把 CPU 工作变快。装配层可以导入具体实现，其他模块只依赖公共类型和约定。
 可预期失败使用 ModuleError，错误 message 必须脱敏。个别文件受限用 partial+diagnostics，整体无法分析用 failed；A 不在整体分析失败后继续调模型。
@@ -62,14 +64,14 @@ B 的同步分析由 A 放在线程执行；async 本身不会自动把 CPU 工�
 | GET /health | 200，status/service/mode。mode 为 mock、unconfigured 或 real，real 表示已装配快照网关与分析器 |
 | GET /api/v1/tasks?limit=20&offset=0 | 真实模式按受理顺序倒序。limit 1–100，offset 0 到 2⁶³−1，超界返回 422 |
 | GET /api/v1/tasks/{task_id} | 已保存任务，任务不存在时返回 404 TASK_NOT_FOUND |
-| GET /api/v1/tasks/{task_id}/report | 已保存报告。任务不存在时返回 404，任务存在且报告未生成时返回 409 REPORT_NOT_READY |
+| GET /api/v1/tasks/{task_id}/report | 当前尝试报告。任务不存在返回 404，报告未就绪返回 409。可传 ?attempt=N 读取历史报告 |
 | POST /api/v1/reviews | 输入 repository/pr_number。持久化受理后返回 202 ReviewTask，按完整快照复用任务。提交依赖缺失时返回 503 NOT_CONFIGURED |
 | POST /api/v1/webhooks/github | 合法待审事件在任务与 delivery 均已保存后返回 202。详见 [A-02](a02-github-webhook.md) |
-| POST /api/v1/tasks/{task_id}/retry | 未注册，见 [Q-07](decisions.md#q07) |
+| POST /api/v1/tasks/{task_id}/retry | Bearer 认证，scope 为 review 或 publication，持久化后返回 202。见 [A-04 第二阶段](a04-retry-recovery.md) |
 
 Mock 模式的 GET 保留内置示例。真实模式的 GET 查询 SQLite，提交依赖缺失时仍可读取历史。
 手动提交只接收仓库和 PR 编号，凭证、允许列表由服务端配置，GitHub API 主机由 A-01 固定。
-发布复用现有 `publication_status`。回执与发布错误不改变审查 `status` 或 `error`。详见 [A-04 第一阶段](a04-comment-publication.md)。
+发布复用现有 `publication_status`。新增 `publication_error_code` 表达独立错误，`attempt` 和 `publication_attempt` 区分各次受理。回执与发布错误不改变审查 `status` 或 `error`。详见 [A-04 第一阶段](a04-comment-publication.md)。
 
 错误统一为：
 

@@ -1,6 +1,7 @@
 """Dependency direction: implementations -> these ports + schemas, never each other."""
 
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import Literal, Protocol
 from uuid import UUID
 
@@ -8,6 +9,7 @@ from app.schemas.models import (
     AnalysisResult,
     CreateReviewRequest,
     PullRequestData,
+    RetryTaskRequest,
     ReviewReport,
     ReviewTask,
     TaskList,
@@ -18,9 +20,19 @@ class PullRequestSource(Protocol):
     async def fetch_pull_request(self, repository: str, number: int) -> PullRequestData: ...
 
 
+class SnapshotVerifier(Protocol):
+    async def check_current_snapshot(self, pr: PullRequestData) -> None: ...
+
+
 ReserveCommentWrite = Callable[[UUID, str | None, str | None], Awaitable[bool]]
 PublicationClaim = Literal["claimed", "busy", "done"]
 PublicationResult = Literal["not_requested", "published", "failed"]
+
+
+@dataclass(frozen=True)
+class PublicationIntent:
+    task_id: UUID
+    digest: str
 
 
 class ReportPublisher(Protocol):
@@ -37,8 +49,10 @@ class ReportPublisher(Protocol):
         """
         ...
 
+    async def reconcile_publication(self, pr: PullRequestData, digest: str) -> str | None: ...
 
-class GitHubGateway(PullRequestSource, ReportPublisher, Protocol):
+
+class GitHubGateway(PullRequestSource, ReportPublisher, SnapshotVerifier, Protocol):
     pass
 
 
@@ -69,7 +83,9 @@ class ReviewRepository(Protocol):
 
     async def get_snapshot(self, task_id: UUID) -> PullRequestData | None: ...
 
-    async def claim(self, task_id: UUID) -> tuple[ReviewTask, PullRequestData] | None:
+    async def claim(
+        self, task_id: UUID, *, attempt: int | None = None
+    ) -> tuple[ReviewTask, PullRequestData] | None:
         """Atomically claim a queued task and return its fixed snapshot."""
         ...
 
@@ -79,8 +95,25 @@ class ReviewRepository(Protocol):
 
     async def get_report(self, task_id: UUID) -> ReviewReport | None: ...
 
+    async def retry_review(self, task_id: UUID, expected_attempt: int) -> ReviewTask: ...
+
+    async def get_publication_intent(self, task: ReviewTask) -> PublicationIntent | None: ...
+
+    async def retry_publication(
+        self,
+        task_id: UUID,
+        attempt: int,
+        publication_attempt: int,
+        *,
+        reconciliation_only: bool = False,
+    ) -> tuple[ReviewTask, ReviewReport, PublicationIntent | None]: ...
+
+    async def confirm_publication(
+        self, task_id: UUID, intent: PublicationIntent, comment_url: str
+    ) -> None: ...
+
     async def claim_publication(
-        self, task_id: UUID, *, fail_if_busy: bool = False
+        self, task_id: UUID, *, fail_if_busy: bool = False, attempt: int | None = None
     ) -> PublicationClaim:
         """按 PR 独占认领已保存的报告，并提交 pending 状态。"""
         ...
@@ -106,5 +139,7 @@ class ReviewRepository(Protocol):
 
 class ReviewCoordinator(Protocol):
     async def submit(self, request: CreateReviewRequest) -> ReviewTask: ...
+
+    async def retry(self, task_id: UUID, request: RetryTaskRequest) -> ReviewTask: ...
 
     async def run(self, task_id: UUID) -> None: ...
