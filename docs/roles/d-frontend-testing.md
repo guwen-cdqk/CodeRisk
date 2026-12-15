@@ -1,6 +1,6 @@
 # D：前端、集成测试与部署
 
-更新：2026-10-25。
+更新：2026-12-12。
 [文档导航](../../README.md#documentation) · [架构](../architecture.md) · [公共接口](../interfaces.md) · [协作流程](../development.md)
 
 ## 1. 我负责什么
@@ -10,9 +10,9 @@
 
 ## 2. 从哪些文件开始
 
-当前 `frontend/src/main.tsx` 包含页面和简单导航，`api.ts` 管 HTTP/展示类型，`style.css` 管样式，`vite.config.ts` 管代理。
+当前 `frontend/src/App.tsx` 组织页面导航，`api.ts` 管 HTTP/展示类型，`style.css` 管样式，`vite.config.ts` 管代理。
 按需拆 `pages/`、`components/`，选择一种轻量测试方案。当前 TS 类型只是字段子集，需与公共模型核对。
-同时维护两端 Dockerfile/Compose、`.github/workflows/ci.yml` 和后续跨模块测试；真实业务和容器启动尚未完成验证。
+同时维护两端 Dockerfile/Compose、`.github/workflows/ci.yml` 和跨模块测试；D 收尾已加入真实内部链路浏览器、两种重试及容器启动/重启/隔离恢复验证，结果见 PR #18 的 CI。
 
 ## 3. 当前阶段任务
 
@@ -62,3 +62,14 @@ A 提供稳定 HTTP、存储与配置，B/C 提供共同 fixture；新状态/字
 
 页面状态、分页和请求竞态、任务→报告导航、重试状态、长文本安全展示、真实内部链路、启动/重启与持久化。
 前端运行 TypeScript/build 和新增测试命令；容器实测要记录环境与结果，不因存在 Dockerfile 就宣称部署通过。
+
+
+## 7. D 收尾交付
+
+- 任务/历史服务端分页，串行自动刷新、终态停止、网络错误暂停和卸载取消。
+- 两种 scope 的确认重试、提交防重、错误/请求编号、审查尝试与评论尝试、重跑时的上次结果。
+- 页面单测、桌面/手机浏览器，以及真实 A/B/C + SQLite + 离线外部传输的重试链路；评论重试不增加模型调用。
+- 非 root 静态前端、Compose 健康等待与回环端口、SQLite 卷、重启探针和备份归档到额外目录恢复验证。
+- CI 运行浏览器与 Docker，失败保留 screenshot/trace；启动、停止和恢复说明在协作流程维护。
+
+交付 PR #18 依赖 A-04 PR #17。默认部署保持 Mock；真实外部服务和共享入口认证由团队部署另行验收。

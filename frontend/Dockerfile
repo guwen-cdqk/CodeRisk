@@ -1,9 +1,11 @@
-# Development baseline only; D will add production static hosting in D-03.
-FROM node:22-alpine
-WORKDIR /srv
-COPY package*.json ./
+FROM node:22-alpine AS build
+WORKDIR /srv/frontend
+COPY frontend/package*.json ./
 RUN npm ci
-COPY . .
-ENV CODERISK_API_TARGET=http://backend:8000
-EXPOSE 5173
-CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
+COPY frontend/ ./
+COPY backend/tests/fixtures/review_example.json /srv/backend/tests/fixtures/review_example.json
+RUN npm run build
+FROM nginxinc/nginx-unprivileged:stable-alpine
+COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /srv/frontend/dist /usr/share/nginx/html
+EXPOSE 8080

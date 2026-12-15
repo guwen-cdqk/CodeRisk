@@ -6,6 +6,8 @@ services:
     environment:
       CODERISK_MOCK_ENABLED: "true"
       CODERISK_LOG_LEVEL: INFO
+      CODERISK_REVIEW_DB: /var/lib/coderisk/reviews.sqlite3
+      CODERISK_GITHUB_WEBHOOK_DELIVERY_DB: /var/lib/coderisk/webhook-deliveries.sqlite3
     volumes:
       - coderisk-data:/var/lib/coderisk
     healthcheck:
@@ -14,9 +16,11 @@ services:
       timeout: 5s
       retries: 5
   frontend:
-    build: ./frontend
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
     ports:
-      - "127.0.0.1:5173:5173"
+      - "127.0.0.1:5173:8080"
     depends_on:
       backend:
         condition: service_healthy

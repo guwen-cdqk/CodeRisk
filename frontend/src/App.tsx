@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   get,
   getHealth,
@@ -6,32 +6,24 @@ import {
   type ReviewTask,
   type TaskList,
 } from "./api";
+import { usePolling } from "./usePolling";
 import { DetailPage } from "./pages/DetailPage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { TasksPage } from "./pages/TasksPage";
 type Page =
   | { name: "tasks" | "history" }
   | { name: "detail"; id: string; accepted?: boolean };
+const active = (task: ReviewTask) => task.status === "queued" || task.status === "running" || task.publication_status === "pending";
+const pollList = (list: TaskList) => list.items.some(active);
 export function App() {
   const [page, setPage] = useState<Page>({ name: "tasks" });
-  const [tasks, setTasks] = useState<TaskList | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const [version, setVersion] = useState(0);
+  const [offset, setOffset] = useState(0);
   const [mode, setMode] = useState<Health["mode"] | "unknown">("unknown");
   const content = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    setTasks(null);
-    setError(null);
-    get<TaskList>("/tasks", controller.signal)
-      .then((value) => {
-        if (!controller.signal.aborted) setTasks(value);
-      })
-      .catch((err) => {
-        if (!controller.signal.aborted) setError(err);
-      });
-    return () => controller.abort();
-  }, [version]);
+  const loadTasks = useCallback((signal: AbortSignal) => get<TaskList>(`/tasks?limit=20&offset=${offset}`, signal), [offset]);
+  const { data: result, error, loading, polling, reload } = usePolling(loadTasks, pollList, page.name !== "detail");
+  const tasks = result?.offset === offset ? result : null;
+  const paging = { offset, changeOffset: setOffset, loading, polling };
   useEffect(() => {
     const controller = new AbortController();
     getHealth(controller.signal)
@@ -52,9 +44,8 @@ export function App() {
   }
   function accepted(task: ReviewTask) {
     navigate({ name: "detail", id: task.id, accepted: true });
-    setVersion((v) => v + 1);
+    setOffset(0);
   }
-  const reload = () => setVersion((v) => v + 1);
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main-content">
@@ -136,6 +127,7 @@ export function App() {
           </div>
           {page.name === "tasks" && (
             <TasksPage
+              {...paging}
               tasks={tasks}
               error={error}
               reload={reload}
@@ -145,6 +137,7 @@ export function App() {
           )}
           {page.name === "history" && (
             <HistoryPage
+              {...paging}
               tasks={tasks}
               error={error}
               reload={reload}

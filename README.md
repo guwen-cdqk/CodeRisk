@@ -73,7 +73,7 @@ npm run dev
 ```
 
 前端：`http://127.0.0.1:5173`。Vite 将 `/api` 请求代理给后端，无须自行放开 CORS。
-当前模式不需要任何 API Key。Docker 配置是待实测的开发基线，不是已经验证的生产部署。
+当前模式不需要任何 API Key。Docker 使用非 root Nginx 静态服务、API 代理与命名数据卷；启动/停止/恢复和实际验收状态见 [协作流程](docs/development.md#7-docker-与部署基线)。
 
 ## 检查与测试
 
